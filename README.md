@@ -26,10 +26,17 @@ That APK is signed with the debug key. It is fine for testing, but Play will not
 ## Where things are
 
 - `src/lib/parse.ts` turns a typed line into an item. Add words and shelf lives here.
+- `src/i18n/` has one file of screen text per language (en, es, pt, fr, de, hi, id). `words.ts` holds the words each language uses when typing dates and categories
 - `src/lib/model.ts` holds item types, what each button does, money totals, and `FREE_LIMIT`
 - `src/lib/digest.ts` plans the daily reminder (60 at most, because iOS allows 64)
 - `src/lib/plus.tsx` handles purchases
 - `store/` has the Play listing text and privacy policy
+
+## Languages
+
+The app follows the phone's language, or the one picked in Settings. To add a language, copy `src/i18n/en.ts`, translate it, register it in `src/i18n/index.ts`, and add its typing words to `src/i18n/words.ts`. `npm test` reports missing text.
+
+The current translations have not been checked by native speakers. Have that done before publishing in those languages. The store listing is in English only.
 
 ## Turning on payments
 
