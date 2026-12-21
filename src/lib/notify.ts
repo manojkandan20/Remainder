@@ -2,6 +2,7 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { localDay } from './dates.ts';
+import type { Tr } from '../i18n/index.ts';
 import { digestTime, planDigests } from './digest.ts';
 import type { Item } from './model.ts';
 
@@ -12,10 +13,10 @@ Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldPlaySound: false, shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true }),
 });
 
-async function ensureChannel() {
+async function ensureChannel(tr: Tr) {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync(CHANNEL, {
-    name: 'Daily reminder',
+    name: tr.t('s_daily'),
     importance: Notifications.AndroidImportance.HIGH,
   });
 }
@@ -24,8 +25,8 @@ const read = (p: Notifications.NotificationPermissionsStatus): Permission =>
   p.granted || p.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL ? 'granted' : p.canAskAgain ? 'ask' : 'blocked';
 
 export const getPermission = async () => read(await Notifications.getPermissionsAsync());
-export async function askPermission(): Promise<Permission> {
-  await ensureChannel();
+export async function askPermission(tr: Tr): Promise<Permission> {
+  await ensureChannel(tr);
   return read(await Notifications.requestPermissionsAsync());
 }
 
@@ -33,14 +34,14 @@ export async function askPermission(): Promise<Permission> {
 let queue: Promise<void> = Promise.resolve();
 let latest = 0;
 
-export function syncReminders(items: Item[], hour: number): Promise<void> {
+export function syncReminders(items: Item[], hour: number, tr: Tr): Promise<void> {
   const ticket = ++latest;
   queue = queue.then(async () => {
     if (ticket !== latest) return;
     if ((await getPermission()) !== 'granted') return;
-    await ensureChannel();
+    await ensureChannel(tr);
     const now = new Date();
-    const plan = planDigests(items, now, localDay(now), hour);
+    const plan = planDigests(items, now, localDay(now), hour, tr);
     await Notifications.cancelAllScheduledNotificationsAsync();
     for (const d of plan) {
       if (ticket !== latest) return; // A newer list is waiting and will start from a clean slate.
@@ -54,10 +55,10 @@ export function syncReminders(items: Item[], hour: number): Promise<void> {
 }
 
 /** Shows a sample straight away, so people can see that reminders reach them. */
-export async function sendTest() {
-  await ensureChannel();
+export async function sendTest(tr: Tr) {
+  await ensureChannel(tr);
   await Notifications.scheduleNotificationAsync({
-    content: { title: 'Reminders are working', body: 'This is how Before will tell you when something is due.' },
+    content: { title: tr.t('s_test_t'), body: tr.t('s_test_b') },
     trigger: Platform.OS === 'android' ? { channelId: CHANNEL } : null,
   });
 }

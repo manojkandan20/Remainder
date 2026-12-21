@@ -33,7 +33,7 @@
       "expo-router",
       "expo-status-bar",
       "expo-font",
-      "expo-localization",
+      ["expo-localization", { "supportedLocales": ["en", "es", "pt", "fr", "de", "hi", "id"] }],
       "expo-iap",
       ["expo-build-properties", { "android": { "minSdkVersion": 26 } }],
       ["expo-splash-screen", { "image": "./assets/splash.png", "imageWidth": 160, "backgroundColor": "#EDF2F3", "dark": { "image": "./assets/splash.png", "backgroundColor": "#121A29" } }],

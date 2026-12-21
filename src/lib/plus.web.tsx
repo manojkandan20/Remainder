@@ -1,4 +1,5 @@
 // The web build is only a preview, so there is no store to buy from.
+import type { Key } from '@/i18n/index.ts';
 import { createContext, use, useState, type ReactNode } from 'react';
 
 export const YEARLY = 'before_plus_yearly';
@@ -8,7 +9,7 @@ export type Plus = {
   active: boolean;
   plans: { yearly?: Plan; lifetime?: Plan };
   busy: boolean;
-  message: string | null;
+  message: Key | null;
   buy: (id: string) => void;
   restore: () => void;
   devToggle?: () => void;

@@ -1,5 +1,7 @@
 // Turns one typed line ("Netflix 649 monthly on 12") into an item.
 import { addDays, addMonths, daysInMonth, isValid, make, parts, weekday, type Day } from './dates.ts';
+import type { Lang } from '../i18n/index.ts';
+import { localKind, toEnglish } from '../i18n/words.ts';
 import type { Kind, Repeat } from './model.ts';
 
 export type Parsed = { name: string; kind: Kind; due?: Day; amount?: number; repeat?: Repeat; anchor?: number; guessed?: boolean };
@@ -8,7 +10,13 @@ const MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?
 const MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const LEAD_IN = '(?:(?:due|expires?|expiring|ends?|ending|renews?|use|best|valid|pay)\\s+)?(?:(?:on|by|before|until|till|in|for|from|at)\\s+)?(?:the\\s+)?';
-const NUM = '(\\d{1,3}(?:,\\d{2,3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)';
+const NUM = '(\\d+(?:[.,]\\d+)*)';
+
+/** "1,840" "1.840" "12,50" "1.234,50" "1,20,000": one or two digits after the last mark are cents. */
+export function readNumber(s: string): number {
+  const m = s.trim().match(/^(\d+(?:[.,\s\u00a0\u202f'’]\d{2,3})*?)(?:[.,](\d{1,2}))?$/);
+  return m ? Number(`${m[1].replace(/\D/g, '')}.${m[2] ?? 0}`) : NaN;
+}
 
 // Typical days once in a home kitchen. Deliberately cautious, and always shown as a guess.
 const SHELF: [RegExp, number][] = [
@@ -42,8 +50,8 @@ function kindOf(text: string): { kind: Kind; shelf?: number } {
   return { kind: 'other' };
 }
 
-export function parse(input: string, today: Day, monthFirst = false): Parsed {
-  let text = ` ${input.replace(/\s+/g, ' ').trim()} `;
+export function parse(input: string, today: Day, { lang = 'en', monthFirst = false }: { lang?: Lang; monthFirst?: boolean } = {}): Parsed {
+  let text = ` ${toEnglish(input, lang).replace(/\s+/g, ' ').trim()} `;
   let due: Day | undefined;
   let amount: number | undefined;
   let repeat: Repeat | undefined;
@@ -57,13 +65,13 @@ export function parse(input: string, today: Day, monthFirst = false): Parsed {
 
   // 1. Money with a currency mark, so its digits can't be read as a date.
   const setAmount = (m: RegExpMatchArray) => {
-    const n = Number(m[1].replace(/,/g, ''));
+    const n = readNumber(m[1]);
     if (!Number.isFinite(n) || n > 1e9) return false;
     amount = n;
     return true;
   };
-  take(rx(`(?:for\\s+)?(?:₹|\\$|€|£|rs\\.?|inr)\\s?${NUM}(?:/-)?`), setAmount);
-  if (amount === undefined) take(rx(`(?:for\\s+)?${NUM}\\s?(?:₹|€|£|rs|inr|rupees|dollars|euros|pounds)`), setAmount);
+  take(rx(`(?:for\\s+)?(?:₹|r\\$|[a-z]{0,2}\\$|€|£|¥|rs\\.?|rp\\.?|inr|usd|eur|gbp|brl|idr|jpy|chf|mxn|aed|kr)\\s?${NUM}(?:/-)?`), setAmount);
+  if (amount === undefined) take(rx(`(?:for\\s+)?${NUM}\\s?(?:₹|€|£|¥|\\$|rs|inr|usd|eur|gbp|brl|idr|jpy|chf|mxn|aed|kr|rupees|dollars|euros?|pounds|reais|pesos|rupiah|रुपये|रुपए)`), setAmount);
 
   // 2. Repeats.
   const setRepeat = (unit: Repeat['unit'], n = 1) => {
@@ -102,8 +110,9 @@ export function parse(input: string, today: Day, monthFirst = false): Parsed {
   const date = (body: string, fn: (m: RegExpMatchArray) => boolean) => { if (!due) take(rx(LEAD_IN + body), fn); };
   const ORD = '(\\d{1,2})(?:st|nd|rd|th)?';
 
-  date('(\\d{4})-(\\d{1,2})-(\\d{1,2})', (m) => setDate(+m[1], +m[2], +m[3]));
+  date('(\\d{4})[/.-](\\d{1,2})[/.-](\\d{1,2})', (m) => setDate(+m[1], +m[2], +m[3]));
   date('(\\d{1,2})[/.-](\\d{1,2})[/.-](\\d{4}|\\d{2})', (m) => (monthFirst ? setDate(full(m[3]), +m[1], +m[2]) : setDate(full(m[3]), +m[2], +m[1])));
+  date('(\\d{1,2})\\.(\\d{1,2})\\.', (m) => setDate(undefined, +m[2], +m[1])); // German "14.1."
   date('(\\d{1,2})/(\\d{1,2})', (m) => (monthFirst ? setDate(undefined, +m[1], +m[2]) : setDate(undefined, +m[2], +m[1])));
   date(`${ORD}\\s+(?:of\\s+)?${MONTH},?\\s+(\\d{4})`, (m) => setDate(+m[3], monthNo(m[2]), +m[1]));
   date(`${MONTH}\\s+${ORD},?\\s+(\\d{4})`, (m) => setDate(+m[3], monthNo(m[1]), +m[2]));
@@ -150,7 +159,7 @@ export function parse(input: string, today: Day, monthFirst = false): Parsed {
   if (!due) take(rx('(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)'), (m) => dayOfMonth(+m[1]));
 
   // 4. What it is, then a bare number as the price where a price makes sense.
-  const { kind, shelf } = kindOf(text);
+  const { kind, shelf } = localKind(text, lang) ?? kindOf(text);
   if (amount === undefined && (kind === 'bill' || kind === 'subscription' || kind === 'trial')) {
     // The 365 in "Office 365" is part of the name.
     take(new RegExp(`(?<=\\s)(?<!\\b(?:office|microsoft)\\s)(?:for\\s+)?${NUM}(?=[\\s,.])`, 'i'), setAmount);

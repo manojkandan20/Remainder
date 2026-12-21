@@ -1,16 +1,14 @@
 import { router } from 'expo-router';
 import { ScrollView, View } from 'react-native';
-import { formatDay } from '@/lib/dates.ts';
-import { formatMoney, money, OUTCOMES, repeatLabel, yearlyCost } from '@/lib/model.ts';
+import { money, yearlyCost } from '@/lib/model.ts';
 import { useStore } from '@/lib/store';
 import { Heading, Press, s, Txt, useTheme } from '@/ui/kit';
 
 export default function MoneyScreen() {
-  const { state, today } = useStore();
+  const { state, tr, today } = useStore();
   const t = useTheme();
-  const { currency } = state.settings;
   const m = money(state, today);
-  const cash = (n: number) => formatMoney(Math.round(n), currency);
+  const cash = (n: number) => tr.money(Math.round(n));
   const food = m.usedCount + m.wastedCount;
   const max = Math.max(1, ...m.subs.map(yearlyCost));
 
@@ -27,18 +25,18 @@ export default function MoneyScreen() {
 
   return (
     <ScrollView contentContainerStyle={s.page}>
-      {line('Going out in the next 30 days', cash(m.dueNext30), 'Bills, subscriptions and trials on your list')}
-      {line('Saved by cancelling', cash(m.savedYearly), 'What those plans would have cost over a year')}
-      {line('Food thrown away', m.wasted ? cash(m.wasted) : String(m.wastedCount), food ? `You used ${m.usedCount} of ${food} food items in the past year` : 'Fills in as you mark food used or thrown away')}
+      {line(tr.t('m_out'), cash(m.dueNext30), tr.t('m_out_n'))}
+      {line(tr.t('m_saved'), cash(m.savedYearly), tr.t('m_saved_n'))}
+      {line(tr.t('m_waste'), m.wasted ? cash(m.wasted) : String(m.wastedCount), food ? tr.t('m_waste_n', { n: m.usedCount, m: food }) : tr.t('m_waste_0'))}
 
-      <Heading>{m.subs.length ? `Subscriptions cost ${cash(m.subsMonthly * 12)} a year` : 'Subscriptions'}</Heading>
-      {m.subs.length === 0 && <Txt color={t.soft} style={{ lineHeight: 23 }}>{`Add one from My list, like “Spotify ${currency === '₹' ? 119 : 12} monthly on 8”, to see what it costs over a year.`}</Txt>}
+      <Heading>{m.subs.length ? tr.t('m_subs_y', { x: cash(m.subsMonthly * 12) }) : tr.t('m_subs')}</Heading>
+      {m.subs.length === 0 && <Txt color={t.soft} style={{ lineHeight: 23 }}>{tr.t('m_subs_0', { e: tr.example('ex_money') })}</Txt>}
       {m.subs.map((i) => {
-        const price = i.amount === undefined ? 'Add the price to see the yearly cost' : `${formatMoney(i.amount, currency)} ${repeatLabel(i.repeat).toLowerCase()}`;
+        const price = i.amount === undefined ? tr.t('m_no_price') : `${tr.money(i.amount)}, ${tr.repeat(i.repeat).toLocaleLowerCase(tr.lang)}`;
         return (
           <Press
             key={i.id} onPress={() => router.push(`/item/${i.id}`)} style={{ paddingVertical: 10, gap: 8 }}
-            accessibilityLabel={`${i.name}. ${price}${i.amount === undefined ? '' : `. ${cash(yearlyCost(i))} a year`}`} accessibilityHint="Opens the item"
+            accessibilityLabel={`${i.name}. ${price}${i.amount === undefined ? '' : `. ${tr.t('m_year', { x: cash(yearlyCost(i)) })}`}`} accessibilityHint={tr.t('edit')}
           >
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12 }}>
               <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 160 }}>
@@ -52,12 +50,12 @@ export default function MoneyScreen() {
         );
       })}
 
-      <Heading>Recently done</Heading>
-      {state.log.length === 0 && <Txt color={t.soft}>Things you finish show up here.</Txt>}
+      <Heading>{tr.t('m_done')}</Heading>
+      {state.log.length === 0 && <Txt color={t.soft}>{tr.t('m_done_0')}</Txt>}
       {state.log.slice(0, 15).map((l) => (
         <View key={l.id} accessible style={{ flexDirection: 'row', gap: 12, paddingVertical: 9 }}>
-          <Txt style={{ flex: 1 }}>{`${OUTCOMES[l.outcome]}: ${l.name}${l.amount !== undefined ? `, ${formatMoney(l.amount, currency)}` : ''}`}</Txt>
-          <Txt color={t.soft}>{formatDay(l.day, today)}</Txt>
+          <Txt style={{ flex: 1 }}>{`${tr.t(`o_${l.outcome}`, { name: l.name })}${l.amount !== undefined ? `, ${tr.money(l.amount)}` : ''}`}</Txt>
+          <Txt color={t.soft}>{tr.date(l.day, today)}</Txt>
         </View>
       ))}
     </ScrollView>

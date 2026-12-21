@@ -37,7 +37,7 @@ export default function Layout() {
             contentStyle: { backgroundColor: t.bg },
           }}
         >
-          <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'My list' }} />
+          <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Before' }} />
           <Stack.Screen name="item/[id]" options={{ title: '' }} />
           <Stack.Screen name="plus" options={{ title: 'Before Plus' }} />
         </Stack>

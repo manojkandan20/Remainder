@@ -2,6 +2,7 @@
 // Create both products in Play Console with exactly these IDs.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getAvailablePurchases, useIAP, type ProductSubscription, type Purchase } from 'expo-iap';
+import type { Key } from '@/i18n/index.ts';
 import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
@@ -14,7 +15,7 @@ export type Plus = {
   active: boolean;
   plans: { yearly?: Plan; lifetime?: Plan };
   busy: boolean;
-  message: string | null;
+  message: Key | null;
   buy: (id: string) => void;
   restore: () => void;
   /** Development builds only. */
@@ -40,7 +41,7 @@ function baseOffer(p?: ProductSubscription) {
 export function PlusProvider({ children }: { children: ReactNode }) {
   const [active, setActive] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<Key | null>(null);
 
   const grant = useCallback((on: boolean) => {
     setActive(on);
@@ -51,7 +52,7 @@ export function PlusProvider({ children }: { children: ReactNode }) {
     onPurchaseSuccess: async (purchase) => {
       setBusy(false);
       if (!owned(purchase)) {
-        setMessage('Your payment is still pending. Plus turns on once it clears.');
+        setMessage('p_pending');
         return;
       }
       grant(true);
@@ -61,7 +62,7 @@ export function PlusProvider({ children }: { children: ReactNode }) {
     },
     onPurchaseError: (e) => {
       setBusy(false);
-      setMessage(/cancel/i.test(`${e.code} ${e.message}`) ? null : 'The purchase did not go through. You were not charged. Try again.');
+      setMessage(/cancel/i.test(`${e.code} ${e.message}`) ? null : 'p_failed');
     },
   });
 
@@ -119,15 +120,15 @@ export function PlusProvider({ children }: { children: ReactNode }) {
         // Success and failure both arrive through the listeners above; this covers a store that never opened.
         Promise.resolve(ask).catch(() => {
           setBusy(false);
-          setMessage((m) => m ?? 'The store did not open. Check your connection and try again.');
+          setMessage((m) => m ?? 'p_noopen');
         });
       },
       restore: () => {
         setBusy(true);
         setMessage(null);
         check()
-          .then((found) => setMessage(found ? 'Plus is on.' : 'No Plus purchase was found on this store account.'))
-          .catch(() => setMessage('The store could not be reached. Check your connection and try again.'))
+          .then((found) => setMessage(found ? 'p_found' : 'p_none'))
+          .catch(() => setMessage('p_noopen'))
           .finally(() => setBusy(false));
       },
       devToggle: __DEV__ ? () => grant(!active) : undefined,

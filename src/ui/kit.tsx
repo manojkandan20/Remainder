@@ -1,7 +1,8 @@
 import { Feather } from '@expo/vector-icons';
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, useColorScheme, View, type PressableProps, type StyleProp, type TextProps, type ViewStyle } from 'react-native';
-import { diffDays, MONTHS, parts, weekday, WEEKDAYS, type Day } from '@/lib/dates.ts';
+import { useStore } from '@/lib/store';
+import { diffDays, parts, weekday, type Day } from '@/lib/dates.ts';
 import { dark, DOTS, light, SUNDAY_DARK, type Theme } from './theme.ts';
 
 export const F = {
@@ -43,12 +44,13 @@ export function Press({ style, children, radius = 10, ...rest }: Omit<PressableP
 /** Filled in the weekday's colour within the coming week, an empty ring outside it. Always sits beside the same date in words. */
 export function DayDot({ day, today, size = 50 }: { day?: Day; today: Day; size?: number }) {
   const t = useTheme();
+  const { tr } = useStore();
   const n = day ? diffDays(today, day) : null;
   const near = n !== null && n >= 0 && n < 7;
   const late = n !== null && n < 0;
   const [bg, fg] = day && near ? dotColor(day, t) : ['transparent', late ? t.alert : t.ink];
   const p = day ? parts(day) : null;
-  const top = !day ? '' : near ? WEEKDAYS[weekday(day)].slice(0, 3) : MONTHS[p!.m - 1].slice(0, 3);
+  const top = !day ? '' : near ? tr.weekdayShort(day) : tr.monthShort(day);
   return (
     <View
       aria-hidden
@@ -59,7 +61,7 @@ export function DayDot({ day, today, size = 50 }: { day?: Day; today: Day; size?
     >
       {p ? (
         <>
-          <Text allowFontScaling={false} style={{ fontFamily: F.label, fontSize: size * 0.27, lineHeight: size * 0.3, color: fg }}>{top}</Text>
+          <Text allowFontScaling={false} numberOfLines={1} style={{ fontFamily: F.label, fontSize: size * 0.27, lineHeight: size * 0.3, color: fg }}>{top}</Text>
           <Text allowFontScaling={false} style={{ fontFamily: F.display, fontSize: size * 0.43, lineHeight: size * 0.44, color: fg }}>{p.d}</Text>
         </>
       ) : <Text allowFontScaling={false} style={{ fontFamily: F.display, fontSize: size * 0.45, color: t.soft }}>?</Text>}

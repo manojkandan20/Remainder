@@ -41,24 +41,3 @@ export function addMonths(day: Day, n: number, anchor = parts(day).d): Day {
   const nm = (total % 12) + 1;
   return make(ny, nm, Math.min(anchor, daysInMonth(ny, nm)));
 }
-
-export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
-  'September', 'October', 'November', 'December'];
-
-export function formatDay(day: Day, today: Day): string {
-  const { y, m, d } = parts(day);
-  const base = `${d} ${MONTHS[m - 1].slice(0, 3)}`;
-  return y === parts(today).y ? base : `${base} ${y}`;
-}
-
-/** "today", "tomorrow", "in 5 days", "3 days ago", "in 4 months" */
-export function relative(day: Day, today: Day): string {
-  const n = diffDays(today, day);
-  if (n === 0) return 'today';
-  if (n === 1) return 'tomorrow';
-  if (n === -1) return 'yesterday';
-  const abs = Math.abs(n);
-  const span = abs < 60 ? `${abs} days` : abs < 730 ? `${Math.round(abs / 30.44)} months` : `${Math.floor(abs / 365.25)} years`;
-  return n > 0 ? `in ${span}` : `${span} ago`;
-}

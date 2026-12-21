@@ -8,7 +8,7 @@ import { Button, ErrorText, s, Txt, useTheme } from '@/ui/kit';
 
 export default function PlusScreen() {
   const plus = usePlus();
-  const { state } = useStore();
+  const { state, tr } = useStore();
   const t = useTheme();
   const { yearly, lifetime } = plus.plans;
   const full = state.items.length >= FREE_LIMIT;
@@ -23,24 +23,24 @@ export default function PlusScreen() {
   return (
     <ScrollView contentContainerStyle={[s.page, { gap: 16, paddingTop: 8 }]}>
       <Txt accessibilityRole="header" maxFontSizeMultiplier={1.4} f="display" size={34} style={{ lineHeight: 38 }}>
-        {plus.active ? 'Plus is on. Thank you.' : full ? `Your free list is full at ${FREE_LIMIT} items` : 'Keep track of everything'}
+        {plus.active ? tr.t('p_thanks') : full ? tr.t('p_full', { n: FREE_LIMIT }) : tr.t('p_title')}
       </Txt>
       <View style={{ gap: 12 }}>
-        {point('As many items as you like')}
-        {point('Choose which days you are reminded, for each item')}
+        {point(tr.t('p_1'))}
+        {point(tr.t('p_2'))}
       </View>
 
-      {plus.active ? <Button label="Back to list" onPress={() => router.dismissTo('/')} /> : (
+      {plus.active ? <Button label={tr.t('back')} onPress={() => router.dismissTo('/')} /> : (
         <>
-          {full && <Txt color={t.soft} style={{ lineHeight: 23 }}>You can also finish or delete something to make room. Nothing on your list is locked.</Txt>}
-          {lifetime && <Button label={`Buy once for ${lifetime.price}`} disabled={plus.busy} onPress={() => plus.buy(LIFETIME)} />}
-          {yearly && <Button quiet={!!lifetime} label={`Subscribe for ${yearly.price} a year`} disabled={plus.busy} onPress={() => plus.buy(YEARLY)} />}
-          {yearly && <Txt size={14} color={t.soft} style={{ lineHeight: 20 }}>The yearly plan renews by itself until you cancel it in your store account. If you choose it, we suggest adding it to your list.</Txt>}
-          {!yearly && !lifetime && <Txt color={t.soft} style={{ lineHeight: 23 }}>Plus can’t be bought right now because the store isn’t available on this phone. Check your connection, then open this page again.</Txt>}
-          <Button quiet label="Restore purchase" disabled={plus.busy} onPress={plus.restore} />
+          {full && <Txt color={t.soft} style={{ lineHeight: 23 }}>{tr.t('p_room')}</Txt>}
+          {lifetime && <Button label={tr.t('p_once', { x: lifetime.price })} disabled={plus.busy} onPress={() => plus.buy(LIFETIME)} />}
+          {yearly && <Button quiet={!!lifetime} label={tr.t('p_yearly', { x: yearly.price })} disabled={plus.busy} onPress={() => plus.buy(YEARLY)} />}
+          {yearly && <Txt size={14} color={t.soft} style={{ lineHeight: 20 }}>{tr.t('p_renews')}</Txt>}
+          {!yearly && !lifetime && <Txt color={t.soft} style={{ lineHeight: 23 }}>{tr.t('p_na')}</Txt>}
+          <Button quiet label={tr.t('p_restore')} disabled={plus.busy} onPress={plus.restore} />
         </>
       )}
-      {plus.message && <ErrorText>{plus.message}</ErrorText>}
+      {plus.message && <ErrorText>{tr.t(plus.message)}</ErrorText>}
       {plus.devToggle && <Button quiet label="Test build: switch Plus on or off" onPress={plus.devToggle} />}
     </ScrollView>
   );

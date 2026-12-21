@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addDays, addMonths, diffDays, relative } from '../src/lib/dates.ts';
+import { makeTr } from '../src/i18n/index.ts';
+import { addDays, addMonths, diffDays } from '../src/lib/dates.ts';
 import { MAX_DIGESTS, planDigests } from '../src/lib/digest.ts';
-import { complete, dueText, emptyState, formatMoney, KINDS, money, readState, rollSubscriptions, type Item } from '../src/lib/model.ts';
+import { complete, emptyState, KINDS, money, readState, rollSubscriptions, type Item } from '../src/lib/model.ts';
 import { parse } from '../src/lib/parse.ts';
 
 const T = '2026-12-21'; // a Monday
 const item = (o: Partial<Item>): Item => ({ id: 'a', name: 'Thing', kind: 'other', due: T, created: T, ...o });
-const withItems = (...items: Item[]) => ({ ...emptyState('₹'), items });
+const withItems = (...items: Item[]) => ({ ...emptyState('INR'), items });
+const tr = makeTr('en', 'US', 'USD');
 const monthly = { unit: 'month', n: 1 } as const;
 
 const cases: [string, Record<string, unknown>][] = [
@@ -39,7 +41,7 @@ const cases: [string, Record<string, unknown>][] = [
 ];
 for (const [input, want] of cases) test(`parse: "${input}"`, () => assert.deepEqual(parse(input, T), want));
 
-test('US dates read month first when asked', () => assert.equal(parse('visa 3/14/2027', T, true).due, '2027-03-14'));
+test('US dates read month first when asked', () => assert.equal(parse('visa 3/14/2027', T, { monthFirst: true }).due, '2027-03-14'));
 test('parse never throws and always gives a valid date', () => {
   for (const s of ['on 31', '9999 days', '9999 weeks', '9999 years', '0 days', '30 feb', '....', '₹', 'on 45', 'every 0 days', '1/1/1', 'a on by due']) {
     const d = parse(s, T).due;
@@ -54,7 +56,7 @@ test('dates: month ends, leap years, relative words', () => {
   assert.equal(addMonths('2026-12-31', 1), '2027-01-31');
   assert.equal(addDays('2028-02-28', 1), '2028-02-29');
   assert.equal(diffDays('2026-12-21', '2027-12-21'), 365);
-  assert.equal(relative('2026-12-22', T), 'tomorrow');
+  assert.equal(tr.relative('2026-12-22', T), 'tomorrow');
 });
 
 test('paying an overdue bill moves one period, not past the missed ones', () => {
@@ -87,41 +89,36 @@ test('money: next 30 days counts every weekly occurrence', () => {
 });
 
 test('due dates read naturally, before and after', () => {
-  assert.equal(dueText('food', T, T), 'use today');
-  assert.equal(dueText('bill', '2026-12-22', T), 'pay by tomorrow');
-  assert.equal(dueText('trial', '2026-12-24', T), 'cancel within 3 days');
-  assert.equal(dueText('document', '2026-12-19', T), 'expired 2 days ago');
-  assert.equal(dueText('subscription', '2027-01-12', T), 'renews in 22 days');
+  assert.equal(tr.due('food', T, T), 'use today');
+  assert.equal(tr.due('bill', '2026-12-22', T), 'pay tomorrow');
+  assert.equal(tr.due('trial', '2026-12-24', T), 'cancel within 3 days');
+  assert.equal(tr.due('document', '2026-12-19', T), 'expired 2 days ago');
+  assert.equal(tr.due('subscription', '2027-01-12', T), 'renews in 22 days');
 });
 
 const morning = new Date(2026, 11, 21, 7);
 test('digest: one message a day, grouped, most urgent first', () => {
-  const d = planDigests([item({ id: '1', name: 'Rent', kind: 'bill', due: '2026-12-24' }), item({ id: '2', name: 'Milk', kind: 'food', due: T })], morning, T, 9);
+  const d = planDigests([item({ id: '1', name: 'Rent', kind: 'bill', due: '2026-12-24' }), item({ id: '2', name: 'Milk', kind: 'food', due: T })], morning, T, 9, tr);
   const first = d.filter((x) => x.day === T);
   assert.equal(first.length, 1);
   assert.equal(first[0].title, '2 things to handle');
   assert.equal(first[0].body, 'Milk: use today\nRent: pay within 3 days');
 });
 test('digest: nothing is scheduled for a time already past', () => {
-  const d = planDigests([item({})], new Date(2026, 11, 21, 9, 5), T, 9);
+  const d = planDigests([item({})], new Date(2026, 11, 21, 9, 5), T, 9, tr);
   assert.ok(d.length > 0 && d.every((x) => x.day > T));
 });
 test('digest: far-off documents are planned, and the phone limit is respected', () => {
-  const far = planDigests([item({ kind: 'document', name: 'Passport', due: '2031-03-14' })], morning, T, 9);
+  const far = planDigests([item({ kind: 'document', name: 'Passport', due: '2031-03-14' })], morning, T, 9, tr);
   assert.equal(far[0].day, '2031-01-13');
   const many = Array.from({ length: 200 }, (_, k) => item({ id: `${k}`, due: addDays(T, k) }));
-  assert.equal(planDigests(many, morning, T, 9).length, MAX_DIGESTS);
+  assert.equal(planDigests(many, morning, T, 9, tr).length, MAX_DIGESTS);
 });
 
 test('backup: round-trips, and rejects damaged data', () => {
   const s = withItems(item({ amount: 5, repeat: monthly, anchor: 21 }));
   assert.deepEqual(readState(JSON.stringify(s)), s);
-  assert.throws(() => readState('hello'), /not a Before backup/);
+  assert.throws(() => readState('hello'), /not a backup/);
   assert.throws(() => readState(JSON.stringify({ ...s, items: [{ ...s.items[0], due: '2026-02-31' }] })), /damaged/);
   assert.throws(() => readState(JSON.stringify({ ...s, items: [{ ...s.items[0], repeat: { unit: 'day', n: 0 } }] })), /damaged/);
-});
-test('money format', () => {
-  assert.equal(formatMoney(120000, '₹'), '₹1,20,000');
-  assert.equal(formatMoney(1234567.5, '$'), '$1,234,567.50');
-  assert.equal(formatMoney(649, '₹'), '₹649');
 });

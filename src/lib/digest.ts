@@ -1,6 +1,7 @@
 // Plans one reminder per day at most. A day with nothing to act on stays silent.
 import { addDays, diffDays, parts, type Day } from './dates.ts';
-import { advance, dueText, leadsOf, type Item } from './model.ts';
+import type { Tr } from '../i18n/index.ts';
+import { advance, leadsOf, type Item } from './model.ts';
 
 export type Digest = { day: Day; title: string; body: string };
 
@@ -9,9 +10,7 @@ export const MAX_DIGESTS = 60;
 const HORIZON = 400;
 const OVERDUE = [1, 3, 7];
 
-const sentence = (s: string) => s[0].toUpperCase() + s.slice(1);
-
-export function planDigests(items: Item[], now: Date, today: Day, hour: number): Digest[] {
+export function planDigests(items: Item[], now: Date, today: Day, hour: number, tr: Tr): Digest[] {
   const byDay = new Map<Day, { item: Item; n: number }[]>();
   const add = (day: Day, item: Item, n: number) => {
     if (day < today || (day === today && now.getHours() >= hour)) return;
@@ -34,11 +33,11 @@ export function planDigests(items: Item[], now: Date, today: Day, hour: number):
 
   return [...byDay.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, MAX_DIGESTS).map(([day, list]) => {
     list.sort((a, b) => a.n - b.n);
-    const phrase = (e: { item: Item; n: number }) => dueText(e.item.kind, addDays(day, e.n), day);
-    if (list.length === 1) return { day, title: list[0].item.name, body: sentence(phrase(list[0])) };
+    const phrase = (e: { item: Item; n: number }) => tr.due(e.item.kind, addDays(day, e.n), day);
+    if (list.length === 1) return { day, title: list[0].item.name, body: tr.cap(phrase(list[0])) };
     const shown = list.slice(0, 4).map((e) => `${e.item.name}: ${phrase(e)}`);
-    if (list.length > 4) shown.push(`and ${list.length - 4} more`);
-    return { day, title: `${list.length} things to handle`, body: shown.join('\n') };
+    if (list.length > 4) shown.push(tr.t('d_more', { n: list.length - 4 }));
+    return { day, title: tr.t('d_title', { n: list.length }), body: shown.join('\n') };
   });
 }
 

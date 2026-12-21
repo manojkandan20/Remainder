@@ -2,8 +2,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getCalendars, getLocales } from 'expo-localization';
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, AppState, Platform } from 'react-native';
+import { isLang, makeTr, type Lang, type Tr } from '@/i18n/index.ts';
 import { localDay, type Day } from './dates.ts';
-import { complete, emptyState, readState, OUTCOMES, rollSubscriptions, type Action, type Item, type Settings, type State } from './model.ts';
+import { complete, emptyState, readState, rollSubscriptions, type Action, type Item, type Settings, type State } from './model.ts';
 import { askPermission, getPermission, syncReminders, type Permission } from './notify';
 
 const KEY = 'before/state';
@@ -16,11 +17,15 @@ export const MONTH_FIRST = locale?.regionCode === 'US';
 /** 0 = Sunday, 1 = Monday, following the phone's region. */
 export const WEEK_START = (getCalendars()[0]?.firstWeekday ?? 1) - 1;
 
+const PHONE_LANG: Lang = getLocales().map((l) => l.languageCode).find(isLang) ?? 'en';
+const translator = (s: Settings) => makeTr(s.language ?? PHONE_LANG, locale?.regionCode, s.currency);
+
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 type Toast = { text: string; undo?: State };
 type Store = {
   state: State;
+  tr: Tr;
   today: Day;
   toast: Toast | null;
   permission: Permission;
@@ -42,8 +47,8 @@ export function useStore(): Store {
   return s;
 }
 
-async function load(): Promise<{ state: State; problem?: string }> {
-  const fresh = emptyState(locale?.currencySymbol ?? '$');
+async function load(): Promise<{ state: State; problem?: 'x_damaged' }> {
+  const fresh = emptyState(locale?.currencyCode ?? 'USD');
   const raw = await AsyncStorage.getItem(KEY);
   if (raw === null) return { state: fresh };
   try {
@@ -51,7 +56,7 @@ async function load(): Promise<{ state: State; problem?: string }> {
   } catch {
     // Never overwrite data we could not read.
     await AsyncStorage.setItem(DAMAGED, raw);
-    return { state: fresh, problem: 'Your saved list could not be read. A copy was kept on this phone.' };
+    return { state: fresh, problem: 'x_damaged' };
   }
 }
 
@@ -67,8 +72,8 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
   const put = useCallback((next: State) => {
     current.current = next;
     setState(next);
-    if (!locked.current) AsyncStorage.setItem(KEY, JSON.stringify(next)).catch(() => setToast({ text: 'Could not save. Free up some space on this phone.' }));
-    syncReminders(next.items, next.settings.digestHour);
+    if (!locked.current) AsyncStorage.setItem(KEY, JSON.stringify(next)).catch(() => setToast({ text: translator(next.settings).t('x_save') }));
+    syncReminders(next.items, next.settings.digestHour, translator(next.settings));
   }, []);
 
   useEffect(() => {
@@ -76,18 +81,18 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
     load()
       .catch(() => {
         locked.current = true;
-        return { state: emptyState(), problem: 'Your list could not be opened. Close the app and open it again. Changes made now will not be saved.' };
+        return { state: emptyState(), problem: 'x_open' as const };
       })
-      .then(({ state: loaded, problem }: { state: State; problem?: string }) => {
+      .then(({ state: loaded, problem }: { state: State; problem?: 'x_open' | 'x_damaged' }) => {
         if (!alive) return;
         const rolled = rollSubscriptions(loaded, localDay(new Date()));
         if (rolled !== loaded) put(rolled);
         else {
           current.current = loaded;
           setState(loaded);
-          syncReminders(loaded.items, loaded.settings.digestHour);
+          syncReminders(loaded.items, loaded.settings.digestHour, translator(loaded.settings));
         }
-        if (problem) setToast({ text: problem });
+        if (problem) setToast({ text: translator(loaded.settings).t(problem) });
         onReady();
       });
     return () => { alive = false; };
@@ -111,7 +116,7 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
       refresh();
       checkPermission();
       // Tops up the planned reminders, and picks up a permission granted in system settings.
-      if (current.current) syncReminders(current.current.items, current.current.settings.digestHour);
+      if (current.current) syncReminders(current.current.items, current.current.settings.digestHour, translator(current.current.settings));
     });
     return () => { clearInterval(timer); sub.remove(); };
   }, [put]);
@@ -128,8 +133,10 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
     return () => { gone = true; clearTimeout(timer); };
   }, [toast]);
 
+  const settings = state?.settings;
+  const tr = useMemo(() => (settings ? translator(settings) : null), [settings]);
   const store = useMemo<Store | null>(() => {
-    if (!state) return null;
+    if (!state || !tr) return null;
     const change = (next: State, text?: string) => {
       const before = current.current ?? state;
       put(next);
@@ -137,7 +144,7 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
     };
     const now = () => current.current ?? state;
     return {
-      state, today, toast, permission,
+      state, tr, today, toast, permission,
       saveItem: (item) => {
         const s = now();
         const exists = s.items.some((i) => i.id === item.id);
@@ -146,13 +153,13 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
       removeItem: (id) => {
         const s = now();
         const item = s.items.find((i) => i.id === id);
-        if (item) change({ ...s, items: s.items.filter((i) => i.id !== id) }, `Deleted ${item.name}`);
+        if (item) change({ ...s, items: s.items.filter((i) => i.id !== id) }, tr.t('deleted', { name: item.name }));
       },
       act: (id, action) => {
         const s = now();
         const item = s.items.find((i) => i.id === id);
         if (!item) return;
-        change(complete(s, id, action, localDay(new Date()), newId()), `${OUTCOMES[action.outcome]}: ${item.name}`);
+        change(complete(s, id, action, localDay(new Date()), newId()), tr.t(`o_${action.outcome}`, { name: item.name }));
       },
       setSettings: (patch) => {
         const s = now();
@@ -161,20 +168,20 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
       },
       restore: (json) => {
         const next = readState(json);
-        change(rollSubscriptions(next, localDay(new Date())), `Restored ${next.items.length} items`);
+        change(rollSubscriptions(next, localDay(new Date())), tr.t('restored'));
       },
       undo: () => { if (toast?.undo) put(toast.undo); setToast(null); },
       dismiss: () => setToast(null),
       say: (text) => setToast({ text }),
       askForReminders: async () => {
-        const p = await askPermission();
+        const p = await askPermission(tr);
         setPermission(p);
         const s = now();
-        if (p === 'granted') syncReminders(s.items, s.settings.digestHour);
+        if (p === 'granted') syncReminders(s.items, s.settings.digestHour, tr);
         return p;
       },
     };
-  }, [state, today, toast, permission, put]);
+  }, [state, tr, today, toast, permission, put]);
 
   // eslint-disable-next-line react-hooks/refs -- the ref is only read inside event handlers
   return store ? <Ctx value={store}>{children}</Ctx> : null;
