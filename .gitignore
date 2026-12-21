@@ -1,0 +1,12 @@
+node_modules/
+.expo/
+dist/
+expo-env.d.ts
+.kotlin/
+*.jks
+*.keystore
+keystore.properties
+*.log
+*.tsbuildinfo
+/ios
+/android
