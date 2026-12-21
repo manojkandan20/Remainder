@@ -24,7 +24,7 @@ const VERB: Record<Kind, 'use' | 'pay' | 'renew' | 'cancel' | 'expire' | 'end' |
 
 export type Tr = ReturnType<typeof makeTr>;
 
-export function makeTr(lang: Lang, region: string | null | undefined, currency: string) {
+export function makeTr(lang: Lang, region: string | null | undefined, currency: string, h24?: boolean) {
   const dict: Dict = DICTS[lang];
   const locale = region && /^[A-Z]{2}$/.test(region) ? `${lang}-${region}` : lang;
   const t = (key: Key, vars?: Record<string, string | number>) =>
@@ -43,8 +43,19 @@ export function makeTr(lang: Lang, region: string | null | undefined, currency: 
     n < 60 ? t('span_d', { n }) : n < 730 ? t('span_m', { n: Math.round(n / 30.44) }) : t('span_y', { n: Math.floor(n / 365.25) });
   const ago = (n: number) => (n === 1 ? t('yesterday') : t('ago', { span: span(n) }));
 
+  const use24 = h24 ?? !(lang === 'en' || lang === 'hi');
+  const minutes = (n: number) => (n < 60 ? t('span_min', { n }) : n % 60 ? t('span_hm', { h: Math.floor(n / 60), m: n % 60 }) : t('span_h', { n: n / 60 }));
+
   return {
     lang, t,
+    /** "16:30" as "4:30 pm" or "16:30", following the phone. */
+    clock(time: string) {
+      const [h, m] = time.split(':');
+      return use24 ? `${Number(h)}:${m}` : `${Number(h) % 12 || 12}:${m} ${Number(h) < 12 ? 'am' : 'pm'}`;
+    },
+    /** Counts down to a moment today: "in 2 h 15 min", "now", "20 min ago". */
+    countdown: (n: number) => (n === 0 ? t('now') : n > 0 ? t('in', { span: minutes(n) }) : t('ago', { span: minutes(-n) })),
+    early: (n: number) => (n === 0 ? t('early_0') : t('early_n', { span: minutes(n) })),
     cap: (s: string) => (s ? s[0].toLocaleUpperCase(lang) + s.slice(1) : s),
     /** "14 Mar", with the year when it is not this year. */
     date: (day: Day, today: Day) => fmt(day, { day: 'numeric', month: 'short', ...(parts(day).y !== parts(today).y && { year: 'numeric' }) }),
@@ -75,7 +86,7 @@ export function makeTr(lang: Lang, region: string | null | undefined, currency: 
       }
     },
     /** Realistic example prices for the person's currency. */
-    example(key: 'ex_food' | 'ex_sub' | 'ex_doc' | 'ex_bill' | 'ex_money') {
+    example(key: 'ex_food' | 'ex_time' | 'ex_sub' | 'ex_doc' | 'ex_bill' | 'ex_money') {
       const [a, b] = ({ INR: [649, 15000], IDR: [186000, 2500000], JPY: [1590, 80000], BRL: [55, 1800], MXN: [249, 9000] } as Record<string, number[]>)[currency] ?? [18, 1200];
       return t(key, { a, b });
     },

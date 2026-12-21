@@ -1,11 +1,13 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, ScrollView, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { KeyboardAvoidingView, Linking, ScrollView, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Key } from '@/i18n/index.ts';
+import { cancelLink } from '@/lib/cancel.ts';
+import { readTime, timeOf } from '@/lib/clock.ts';
 import { addDays, addMonths, parts, type Day } from '@/lib/dates.ts';
-import { advance, FREE_LIMIT, KIND_ORDER, KINDS, leadsOf, type Item, type Kind, type Repeat } from '@/lib/model.ts';
+import { advance, EARLY, earlyOf, FREE_LIMIT, KIND_ORDER, KINDS, leadsOf, type Item, type Kind, type Repeat } from '@/lib/model.ts';
 import { parse, readNumber } from '@/lib/parse.ts';
 import { usePlus } from '@/lib/plus';
 import { MONTH_FIRST, newId, useStore } from '@/lib/store';
@@ -15,7 +17,7 @@ import { Button, Chip, ErrorText, F, Heading, s, Txt, useTheme } from '@/ui/kit'
 const REPEATS: (Repeat | undefined)[] = [undefined, { unit: 'week', n: 1 }, { unit: 'month', n: 1 }, { unit: 'month', n: 3 }, { unit: 'month', n: 6 }, { unit: 'year', n: 1 }];
 const LEADS = [0, 1, 2, 3, 7, 14, 30, 60];
 const same = (a?: Repeat, b?: Repeat) => a?.unit === b?.unit && a?.n === b?.n;
-type Field = 'name' | 'due' | 'amount';
+type Field = 'name' | 'due' | 'time' | 'amount' | 'note';
 
 export default function EditItem() {
   const { id, text, renew } = useLocalSearchParams<{ id: string; text?: string; renew?: string }>();
@@ -28,7 +30,7 @@ export default function EditItem() {
   const isNew = id === 'new';
   const renewing = renew === '1' && !!existing;
 
-  const [start] = useState<Partial<Item> & { name: string; kind: Kind }>(() => existing ?? parse(text ?? '', today, { lang: tr.lang, monthFirst: MONTH_FIRST }));
+  const [start] = useState<Partial<Item> & { name: string; kind: Kind }>(() => existing ?? parse(text ?? '', today, { lang: tr.lang, monthFirst: MONTH_FIRST, clock: timeOf(new Date()) }));
   const [name, setName] = useState(start.name);
   const [kind, setKind] = useState<Kind>(start.kind);
   // A yearly document is most likely renewed for another year, so offer that.
@@ -36,15 +38,20 @@ export default function EditItem() {
   const [amount, setAmount] = useState(start.amount === undefined ? '' : String(start.amount));
   const [repeat, setRepeat] = useState<Repeat | undefined>(start.repeat);
   const [leads, setLeads] = useState<number[] | undefined>(start.leads);
+  const [time, setTime] = useState(start.time ? tr.clock(start.time) : '');
+  const [early, setEarly] = useState<number | undefined>(start.early);
+  const [note, setNote] = useState(start.note ?? '');
   const [error, setError] = useState<{ field: Field; text: Key } | null>(null);
   const [focus, setFocus] = useState<Field | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
-  const top = useRef<Record<Field, number>>({ name: 0, due: 0, amount: 0 });
+  const top = useRef<Record<Field, number>>({ name: 0, due: 0, time: 0, amount: 0, note: 0 });
 
   const box = (f: Field) => ({
     minHeight: 54, borderRadius: 14, backgroundColor: t.card, color: t.ink, fontFamily: F.body, fontSize: 18, paddingHorizontal: 14,
     borderWidth: focus === f || error?.field === f ? 2.5 : 1.5, borderColor: error?.field === f ? t.alert : focus === f ? t.ink : t.edge,
   } as const);
+  const at = time.trim() ? readTime(time) : undefined;
+  const cancel = kind === 'subscription' || kind === 'trial' ? cancelLink(name.trim()) : null;
   const shownLeads = leadsOf({ kind, leads });
   const repeats = REPEATS.some((r) => same(r, repeat)) ? REPEATS : [...REPEATS, repeat];
 
@@ -57,6 +64,7 @@ export default function EditItem() {
     if (!name.trim()) return fail('name', 'e_name');
     if (!due) return fail('due', 'e_date');
     if (renewing && due === start.due) return fail('due', 'e_new');
+    if (at === null) return fail('time', 'e_time');
     if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > 1e9)) return fail('amount', 'e_amount');
     if (isNew && !plus.active && state.items.length >= FREE_LIMIT) { router.push('/plus'); return; }
     const monthly = repeat?.unit === 'month' || repeat?.unit === 'year';
@@ -67,6 +75,8 @@ export default function EditItem() {
     saveItem({
       id: existing?.id ?? newId(), created: existing?.created ?? today,
       name: name.trim(), kind, due, amount: value, repeat, anchor, leads,
+      time: at, early: at ? early : undefined, note: note.trim() || undefined,
+      ...(existing && due === existing.due && at === existing.time && { snooze: existing.snooze, again: existing.again }),
       guessed: start.guessed && due === start.due ? true : undefined,
     });
     say(tr.t(renewing ? 'renewed' : 'saved', { name: name.trim(), date: tr.date(due, today) }));
@@ -95,6 +105,20 @@ export default function EditItem() {
             {([['c_tomorrow', addDays(today, 1)], ['c_week', addDays(today, 7)], ['c_month', addMonths(today, 1)], ['c_year', addMonths(today, 12)]] as const)
               .map(([label, d]) => <Chip key={label} label={tr.t(label)} onPress={() => { setDue(d); setError(null); }} />)}
           </View>
+        </View>
+
+        <View onLayout={(e) => { top.current.time = e.nativeEvent.layout.y; }}>
+          <Heading>{tr.t('f_time')}</Heading>
+          <TextInput value={time} onChangeText={(v) => { setTime(v); setError(null); }} onFocus={() => setFocus('time')} onBlur={() => setFocus(null)} maxLength={10} autoCapitalize="none" style={box('time')} accessibilityLabel={tr.t('f_time')} placeholder={tr.clock('16:30')} placeholderTextColor={t.soft} />
+          {error?.field === 'time' ? <ErrorText>{tr.t('e_time', { a: tr.clock('16:30') })}</ErrorText> : !at && <Txt size={15} color={t.soft} style={{ marginTop: 8 }}>{tr.t('f_time_n')}</Txt>}
+          {at && (
+            <>
+              <Heading>{tr.t('f_early')}</Heading>
+              <View accessibilityRole="radiogroup" accessibilityLabel={tr.t('f_early')} style={s.wrap}>
+                {EARLY.map((n) => <Chip key={n} pick="one" label={tr.early(n)} on={n === earlyOf({ early, kind, repeat })} onPress={() => setEarly(n)} />)}
+              </View>
+            </>
+          )}
         </View>
 
         <Heading>{tr.t('f_kind')}</Heading>
@@ -127,6 +151,10 @@ export default function EditItem() {
           </View>
         )}
 
+        <Heading>{tr.t('f_note')}</Heading>
+        <TextInput multiline value={note} onChangeText={setNote} onFocus={() => setFocus('note')} onBlur={() => setFocus(null)} maxLength={500} style={[box('note'), { minHeight: 90, paddingVertical: 14, textAlignVertical: 'top' }]} accessibilityLabel={tr.t('f_note')} placeholder={tr.t('f_note_eg')} placeholderTextColor={t.soft} />
+
+        {!isNew && cancel && <Button quiet icon="external-link" label={tr.t(cancel.known ? 'x_page' : 'x_find')} style={{ marginTop: 28 }} onPress={() => { Linking.openURL(cancel.url).catch(() => say(tr.t('x_link_f'))); }} />}
         {!isNew && <Button quiet icon="trash-2" label={tr.t('f_delete')} style={{ marginTop: 36 }} onPress={() => { removeItem(id); router.back(); }} />}
       </ScrollView>
       <View style={{ padding: 16, paddingBottom: inset.bottom + 12, backgroundColor: t.card }}>

@@ -1,5 +1,6 @@
 import { isLang, type Key, type Lang } from '../i18n/index.ts';
-import { addDays, addMonths, diffDays, isDay, type Day } from './dates.ts';
+import { isTime, type Time } from './clock.ts';
+import { addDays, addMonths, daysInMonth, diffDays, isDay, make, parts, type Day } from './dates.ts';
 
 export type Kind = 'food' | 'bill' | 'subscription' | 'trial' | 'document' | 'medicine' | 'warranty' | 'home' | 'other';
 export type Repeat = { unit: 'day' | 'week' | 'month' | 'year'; n: number };
@@ -17,6 +18,17 @@ export type Item = {
   guessed?: boolean;
   /** Days before `due` to be reminded. Falls back to the kind's default. */
   leads?: number[];
+  /** Time of day it happens. Gives the item its own alert, besides the daily reminder. */
+  time?: Time;
+  /** Minutes before `time` to alert. Falls back to `earlyOf`. */
+  early?: number;
+  /** Stay quiet until this day, then remind again. */
+  snooze?: Day;
+  /** One extra alert at this moment (epoch ms), from "In 1 hour". */
+  again?: number;
+  note?: string;
+  /** Earlier prices, oldest first: what it cost until `day`. */
+  prices?: { day: Day; was: number }[];
   created: Day;
 };
 
@@ -28,6 +40,8 @@ export type Settings = {
   currency: string;
   /** Unset means: follow the phone. */
   language?: Lang;
+  /** Most the person wants to spend on bills, subscriptions and trials in a calendar month. */
+  budget?: number;
 };
 export type State = { version: 1; items: Item[]; log: LogEntry[]; settings: Settings };
 
@@ -74,6 +88,10 @@ export const FREE_LIMIT = 12;
 export const emptyState = (currency = 'USD'): State => ({ version: 1, items: [], log: [], settings: { digestHour: 9, currency } });
 export const leadsOf = (i: Pick<Item, 'leads' | 'kind'>) => i.leads ?? KINDS[i.kind].leads;
 
+/** Appointments get half an hour's warning. Everything else, such as a pill, alerts on time. */
+export const EARLY = [0, 15, 30, 60, 120];
+export const earlyOf = (i: Pick<Item, 'early' | 'kind' | 'repeat'>) => i.early ?? (i.kind === 'other' && !i.repeat ? 30 : 0);
+
 export function advance(due: Day, r: Repeat, anchor?: number): Day {
   if (r.unit === 'day') return addDays(due, r.n);
   if (r.unit === 'week') return addDays(due, r.n * 7);
@@ -98,7 +116,7 @@ export function complete(s: State, itemId: string, action: Action, today: Day, l
     if (y) entry.yearly = y;
   }
   const log = [entry, ...s.log];
-  const replace = (next: Item) => ({ ...s, log, items: s.items.map((i) => (i.id === itemId ? next : i)) });
+  const replace = (next: Item) => ({ ...s, log, items: s.items.map((i) => (i.id === itemId ? { ...next, snooze: undefined, again: undefined } : i)) });
 
   if (action.next === 'subscribe') {
     const repeat = item.repeat ?? { unit: 'month' as const, n: 1 };
@@ -106,7 +124,9 @@ export function complete(s: State, itemId: string, action: Action, today: Day, l
   }
   if (action.next === 'advance' && item.repeat) {
     // Chores restart from the day they were done. Money dates stay on their schedule.
-    const due = item.kind === 'home' ? advance(today, item.repeat) : advance(item.due, item.repeat, item.anchor);
+    let due = item.kind === 'home' ? advance(today, item.repeat) : advance(item.due, item.repeat, item.anchor);
+    // Missed pills and classes are gone. Only bills stay owed, one period at a time.
+    if (item.kind === 'other') for (let guard = 0; due <= today && guard < 5000; guard++) due = advance(due, item.repeat, item.anchor);
     return replace({ ...item, due });
   }
   if (action.next === 'redate') return { ...s, log };
@@ -125,7 +145,7 @@ export function rollSubscriptions(s: State, today: Day): State {
       due = advance(due, i.repeat, i.anchor);
     }
     changed = true;
-    return { ...i, due };
+    return { ...i, due, snooze: undefined, again: undefined };
   });
   return changed ? { ...s, items, log } : s;
 }
@@ -157,6 +177,65 @@ export function money(s: State, today: Day): Money {
   };
 }
 
+const PAID_KINDS: Kind[] = ['bill', 'subscription', 'trial'];
+const costs = (i: Item): i is Item & { amount: number } => !!i.amount && PAID_KINDS.includes(i.kind);
+
+/** This calendar month: what has gone out, and what is still to come. */
+export function monthSpend(s: State, today: Day): { spent: number; toCome: number } {
+  const month = today.slice(0, 7);
+  const { y, m } = parts(today);
+  const end = make(y, m, daysInMonth(y, m));
+  const spent = s.log.reduce((t, l) => t + (l.day.startsWith(month) && (l.outcome === 'paid' || l.outcome === 'charged') ? l.amount ?? 0 : 0), 0);
+  let toCome = 0;
+  for (const i of s.items) {
+    if (!costs(i)) continue;
+    let due = i.due;
+    for (let guard = 0; guard < 400 && due <= end; guard++) {
+      toCome += i.amount;
+      if (!i.repeat) break;
+      due = advance(due, i.repeat, i.anchor);
+    }
+  }
+  return { spent, toCome };
+}
+
+/** What each of the next months will cost, starting with the one after this. */
+export function forecast(s: State, today: Day, months = 6): { month: Day; total: number }[] {
+  const first = addMonths(today, 1, 1);
+  const out = Array.from({ length: months }, (_, k) => ({ month: addMonths(first, k), total: 0 }));
+  const end = addMonths(first, months);
+  for (const i of s.items) {
+    if (!costs(i)) continue;
+    // A trial that is not cancelled becomes a monthly charge.
+    const repeat = i.repeat ?? (i.kind === 'trial' ? { unit: 'month' as const, n: 1 } : undefined);
+    let due = i.due;
+    for (let guard = 0; guard < 5000 && due < end; guard++) {
+      const slot = out.find((o) => o.month.slice(0, 7) === due.slice(0, 7));
+      if (slot) slot.total += i.amount;
+      if (!repeat) break;
+      due = advance(due, repeat, i.anchor);
+    }
+  }
+  return out;
+}
+
+/** Keeps the old price when a repeating payment changes, so rises can be shown. */
+export function withPriceHistory(before: Item | undefined, next: Item, today: Day): Item {
+  const prices = before?.prices;
+  if (!before?.amount || !next.amount || before.amount === next.amount || !next.repeat || !PAID_KINDS.includes(next.kind)) return prices ? { ...next, prices } : next;
+  return { ...next, prices: [...(prices ?? []), { day: today, was: before.amount }].slice(-12) };
+}
+
+export type Rise = { item: Item; was: number; now: number; day: Day; yearly: number };
+/** Subscriptions whose latest change was a rise, dearest first. */
+export function priceRises(s: State): Rise[] {
+  return s.items.flatMap((item) => {
+    const last = item.prices?.at(-1);
+    if (item.kind !== 'subscription' || !last || !item.amount || item.amount <= last.was) return [];
+    return [{ item, was: last.was, now: item.amount, day: last.day, yearly: yearlyCost(item) - yearlyCost({ amount: last.was, repeat: item.repeat }) }];
+  }).sort((a, b) => b.yearly - a.yearly);
+}
+
 /** Validate a backup or stored file. Throws instead of loading bad data. */
 export function readState(json: string): State {
   let v: any;
@@ -170,7 +249,11 @@ export function readState(json: string): State {
   for (const i of v.items) {
     const ok = i && typeof i.id === 'string' && !seen.has(i.id) && typeof i.name === 'string' && KIND_ORDER.includes(i.kind) &&
       isDay(i.due) && okAmount(i.amount) && okRepeat(i.repeat) && okLeads(i.leads) &&
-      (i.anchor === undefined || (Number.isInteger(i.anchor) && i.anchor >= 1 && i.anchor <= 31));
+      (i.anchor === undefined || (Number.isInteger(i.anchor) && i.anchor >= 1 && i.anchor <= 31)) &&
+      (i.time === undefined || isTime(i.time)) && (i.early === undefined || (Number.isInteger(i.early) && i.early >= 0 && i.early <= 1440)) &&
+      (i.snooze === undefined || isDay(i.snooze)) && (i.again === undefined || Number.isFinite(i.again)) &&
+      (i.note === undefined || typeof i.note === 'string') &&
+      (i.prices === undefined || (Array.isArray(i.prices) && i.prices.every((p: any) => p && isDay(p.day) && typeof p.was === 'number' && okAmount(p.was))));
     if (!ok) throw new Error('damaged item');
     seen.add(i.id);
   }
@@ -182,8 +265,9 @@ export function readState(json: string): State {
   const h = v.settings?.digestHour;
   const c = v.settings?.currency;
   const language = v.settings?.language;
+  const budget = v.settings?.budget;
   return {
     version: 1, items: v.items, log: v.log,
-    settings: { digestHour: Number.isInteger(h) && h >= 0 && h <= 23 ? h : 9, currency: typeof c === 'string' && /^[A-Z]{3}$/.test(c) ? c : 'USD', ...(isLang(language) && { language }) },
+    settings: { digestHour: Number.isInteger(h) && h >= 0 && h <= 23 ? h : 9, currency: typeof c === 'string' && /^[A-Z]{3}$/.test(c) ? c : 'USD', ...(isLang(language) && { language }), ...(typeof budget === 'number' && okAmount(budget) && budget > 0 && { budget }) },
   };
 }

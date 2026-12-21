@@ -2,7 +2,7 @@
 
 **App name (30 max):** Before: Due Date Reminder
 
-**Short description (80 max):** Type it in one line. Get one reminder a day for bills, trials, food and papers.
+**Short description (80 max):** Type it in one line. Get reminded about bills, trials, food and papers in time.
 
 **Full description:**
 
@@ -14,15 +14,19 @@ Before keeps them in one list, and adding something takes one line:
 - Netflix 649 monthly on 12
 - Passport 14 Mar 2031
 - Change water filter every 3 months
+- Dentist tomorrow 4:30pm
 
-You get one reminder a day at the time you choose, and only on days when something needs you.
+You get one reminder a day at the time you choose, and only on days when something needs you. Items with a time of day also get their own alert and a live countdown.
 
 What it does
 - Sorts food, bills, subscriptions, free trials, documents, medicines, warranties and home tasks by itself
 - Reminds you early enough to act: 60 days ahead for documents, 3 days for bills and trials
 - Shows what your subscriptions cost over a year, and what cancelling saved you
 - Suggests a use-by date for common foods when you don't type one. This is only a guess, so always go by the pack
-- Works without internet. No account, no ads, no tracking
+- Finish or snooze straight from the notification
+- Tracks this month against a limit you set, and shows the next 6 months
+- Spots price rises when you update a subscription, and opens the page to cancel it
+- Works without internet, except for opening cancel pages. No account, no ads, no tracking
 
 Free for up to 12 items at a time. Before Plus removes the limit and lets you choose reminder days for each item. Buy it once, or pay yearly.
 

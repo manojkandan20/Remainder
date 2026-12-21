@@ -3,14 +3,18 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { localDay } from './dates.ts';
 import type { Tr } from '../i18n/index.ts';
-import { digestTime, planDigests } from './digest.ts';
+import { digestTime, MAX_DIGESTS, planAlerts, planDigests, quickAction } from './digest.ts';
+import { isDay, type Day } from './dates.ts';
 import type { Item } from './model.ts';
 
 export type Permission = 'granted' | 'ask' | 'blocked';
 const CHANNEL = 'daily';
+const TIMED = 'timed';
+// iOS keeps 64 in total, so timed alerts and daily reminders share its room.
+const MAX_ALERTS = Platform.OS === 'ios' ? 30 : 100;
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldPlaySound: false, shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true }),
+  handleNotification: async (n) => ({ shouldPlaySound: n.request.content.data?.timed === true, shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true }),
 });
 
 async function ensureChannel(tr: Tr) {
@@ -19,7 +23,48 @@ async function ensureChannel(tr: Tr) {
     name: tr.t('s_daily'),
     importance: Notifications.AndroidImportance.HIGH,
   });
+  await Notifications.setNotificationChannelAsync(TIMED, { name: tr.t('s_timed'), importance: Notifications.AndroidImportance.HIGH });
 }
+
+/** Buttons under a notification: finish it if one tap can, and put it off. */
+async function category(item: Item, timed: boolean, tr: Tr, made: Set<string>): Promise<string> {
+  const quick = quickAction(item);
+  const id = `before_${quick?.id ?? 'none'}_${timed ? 'hour' : 'day'}`;
+  if (!made.has(id)) {
+    made.add(id);
+    await Notifications.setNotificationCategoryAsync(id, [
+      ...(quick ? [{ identifier: 'done', buttonTitle: tr.t(quick.label) }] : []),
+      { identifier: timed ? 'hour' : 'day', buttonTitle: tr.t(timed ? 'z_hour_b' : 'z_day_b') },
+    ]);
+  }
+  return id;
+}
+
+export type Tap = { action: 'done' | 'hour' | 'day'; id: string; due: Day };
+let lastTap = '';
+/** Reports button taps, including the one that started the app. Each tap is reported once. */
+export function onTap(fn: (tap: Tap) => void): () => void {
+  const handle = (r: Notifications.NotificationResponse | null) => {
+    if (!r) return;
+    const { identifier, content } = r.notification.request;
+    const key = `${identifier}/${r.notification.date}/${r.actionIdentifier}`;
+    if (key === lastTap) return;
+    lastTap = key;
+    Notifications.clearLastNotificationResponse();
+    const { id, due } = content.data ?? {};
+    const action = r.actionIdentifier;
+    if (typeof id !== 'string' || !isDay(due) || (action !== 'done' && action !== 'hour' && action !== 'day')) return;
+    Notifications.dismissNotificationAsync(identifier).catch(() => {});
+    fn({ action, id, due });
+  };
+  handle(Notifications.getLastNotificationResponse());
+  const sub = Notifications.addNotificationResponseReceivedListener(handle);
+  return () => sub.remove();
+}
+
+/** Android 12 and later may delay timed alerts unless exact alarms are allowed. */
+export const getExact = async () => (Platform.OS === 'android' ? (await Notifications.getExactAlarmPermissionsAsync()).granted : true);
+export const askExact = async () => (Platform.OS === 'android' ? (await Notifications.requestExactAlarmPermissionsAsync()).granted : true);
 
 const read = (p: Notifications.NotificationPermissionsStatus): Permission =>
   p.granted || p.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL ? 'granted' : p.canAskAgain ? 'ask' : 'blocked';
@@ -41,12 +86,21 @@ export function syncReminders(items: Item[], hour: number, tr: Tr): Promise<void
     if ((await getPermission()) !== 'granted') return;
     await ensureChannel(tr);
     const now = new Date();
-    const plan = planDigests(items, now, localDay(now), hour, tr);
+    const alerts = planAlerts(items, now, tr, MAX_ALERTS);
+    const plan = planDigests(items, now, localDay(now), hour, tr, Platform.OS === 'ios' ? MAX_DIGESTS - alerts.length : MAX_DIGESTS);
+    const made = new Set<string>();
     await Notifications.cancelAllScheduledNotificationsAsync();
+    for (const a of alerts) {
+      if (ticket !== latest) return;
+      await Notifications.scheduleNotificationAsync({
+        content: { title: a.title, body: a.body, sound: true, categoryIdentifier: await category(a.item, true, tr, made), data: { id: a.item.id, due: a.due, timed: true } },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: a.when, channelId: TIMED },
+      });
+    }
     for (const d of plan) {
       if (ticket !== latest) return; // A newer list is waiting and will start from a clean slate.
       await Notifications.scheduleNotificationAsync({
-        content: { title: d.title, body: d.body },
+        content: { title: d.title, body: d.body, ...(d.only && { categoryIdentifier: await category(d.only.item, false, tr, made), data: { id: d.only.item.id, due: d.only.due } }) },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: digestTime(d.day, hour), channelId: CHANNEL },
       });
     }

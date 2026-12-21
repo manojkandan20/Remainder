@@ -3,9 +3,10 @@ import { getCalendars, getLocales } from 'expo-localization';
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, AppState, Platform } from 'react-native';
 import { isLang, makeTr, type Lang, type Tr } from '@/i18n/index.ts';
-import { localDay, type Day } from './dates.ts';
-import { complete, emptyState, readState, rollSubscriptions, type Action, type Item, type Settings, type State } from './model.ts';
-import { askPermission, getPermission, syncReminders, type Permission } from './notify';
+import { addDays, localDay, type Day } from './dates.ts';
+import { quickAction, stillOpen } from './digest.ts';
+import { complete, emptyState, readState, rollSubscriptions, withPriceHistory, type Action, type Item, type Settings, type State } from './model.ts';
+import { askExact, askPermission, getExact, getPermission, onTap, syncReminders, type Permission } from './notify';
 
 const KEY = 'before/state';
 const DAMAGED = 'before/state-damaged';
@@ -18,7 +19,7 @@ export const MONTH_FIRST = locale?.regionCode === 'US';
 export const WEEK_START = (getCalendars()[0]?.firstWeekday ?? 1) - 1;
 
 const PHONE_LANG: Lang = getLocales().map((l) => l.languageCode).find(isLang) ?? 'en';
-const translator = (s: Settings) => makeTr(s.language ?? PHONE_LANG, locale?.regionCode, s.currency);
+const translator = (s: Settings) => makeTr(s.language ?? PHONE_LANG, locale?.regionCode, s.currency, getCalendars()[0]?.uses24hourClock ?? undefined);
 
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
@@ -29,6 +30,10 @@ type Store = {
   today: Day;
   toast: Toast | null;
   permission: Permission;
+  /** Whether timed alerts can arrive on the minute. */
+  exact: boolean;
+  askForExact: () => Promise<void>;
+  snooze: (id: string, until: 'hour' | 'day') => void;
   saveItem: (item: Item) => void;
   removeItem: (id: string) => void;
   act: (id: string, action: Action) => void;
@@ -65,6 +70,7 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
   const [today, setToday] = useState<Day>(() => localDay(new Date()));
   const [toast, setToast] = useState<Toast | null>(null);
   const [permission, setPermission] = useState<Permission>('granted');
+  const [exact, setExact] = useState(true);
   const current = useRef<State | null>(null);
   // Set when storage could not be read: saving then would overwrite a list that may still be there.
   const locked = useRef(false);
@@ -108,7 +114,7 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
         if (rolled !== current.current) put(rolled);
       }
     };
-    const checkPermission = () => { getPermission().then(setPermission).catch(() => {}); };
+    const checkPermission = () => { getPermission().then(setPermission).catch(() => {}); getExact().then(setExact).catch(() => {}); };
     checkPermission();
     const timer = setInterval(refresh, 60_000);
     const sub = AppState.addEventListener('change', (s) => {
@@ -144,11 +150,25 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
     };
     const now = () => current.current ?? state;
     return {
-      state, tr, today, toast, permission,
+      state, tr, today, toast, permission, exact,
+      askForExact: async () => {
+        const ok = await askExact();
+        setExact(ok);
+        const s = now();
+        if (ok) syncReminders(s.items, s.settings.digestHour, tr);
+      },
+      snooze: (id, until) => {
+        const s = now();
+        const item = s.items.find((i) => i.id === id);
+        if (!item) return;
+        const put = until === 'hour' ? { again: Date.now() + 3_600_000 } : { snooze: addDays(localDay(new Date()), 1), again: undefined };
+        change({ ...s, items: s.items.map((i) => (i.id === id ? { ...i, ...put } : i)) }, tr.t(`z_${until}`, { name: item.name }));
+      },
       saveItem: (item) => {
         const s = now();
         const exists = s.items.some((i) => i.id === item.id);
-        put({ ...s, items: exists ? s.items.map((i) => (i.id === item.id ? item : i)) : [...s.items, item] });
+        const today = localDay(new Date());
+        put({ ...s, items: exists ? s.items.map((i) => (i.id === item.id ? withPriceHistory(i, item, today) : i)) : [...s.items, item] });
       },
       removeItem: (id) => {
         const s = now();
@@ -181,7 +201,22 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
         return p;
       },
     };
-  }, [state, tr, today, toast, permission, put]);
+  }, [state, tr, today, toast, permission, exact, put]);
+
+  // Buttons on a notification. The latest store is read at tap time, so nothing acts on an old list.
+  const live = useRef(store);
+  useEffect(() => { live.current = store; }, [store]);
+  const loaded = state !== null;
+  useEffect(() => {
+    if (!loaded) return;
+    return onTap(({ action, id, due }) => {
+      const item = current.current?.items.find((i) => i.id === id);
+      if (!item || !stillOpen(item, due)) return;
+      if (action !== 'done') { live.current?.snooze(id, action); return; }
+      const quick = quickAction(item);
+      if (quick) live.current?.act(id, quick);
+    });
+  }, [loaded]);
 
   // eslint-disable-next-line react-hooks/refs -- the ref is only read inside event handlers
   return store ? <Ctx value={store}>{children}</Ctx> : null;

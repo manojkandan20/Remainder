@@ -1,10 +1,11 @@
 // Turns one typed line ("Netflix 649 monthly on 12") into an item.
+import { readTime, type Time } from './clock.ts';
 import { addDays, addMonths, daysInMonth, isValid, make, parts, weekday, type Day } from './dates.ts';
 import type { Lang } from '../i18n/index.ts';
-import { localKind, toEnglish } from '../i18n/words.ts';
+import { localKind, timeWords, toEnglish } from '../i18n/words.ts';
 import type { Kind, Repeat } from './model.ts';
 
-export type Parsed = { name: string; kind: Kind; due?: Day; amount?: number; repeat?: Repeat; anchor?: number; guessed?: boolean };
+export type Parsed = { name: string; kind: Kind; due?: Day; amount?: number; repeat?: Repeat; anchor?: number; guessed?: boolean; time?: Time };
 
 const MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -50,12 +51,13 @@ function kindOf(text: string): { kind: Kind; shelf?: number } {
   return { kind: 'other' };
 }
 
-export function parse(input: string, today: Day, { lang = 'en', monthFirst = false }: { lang?: Lang; monthFirst?: boolean } = {}): Parsed {
-  let text = ` ${toEnglish(input, lang).replace(/\s+/g, ' ').trim()} `;
+export function parse(input: string, today: Day, { lang = 'en', monthFirst = false, clock }: { lang?: Lang; monthFirst?: boolean; clock?: Time } = {}): Parsed {
+  let text = ` ${toEnglish(timeWords(input, lang), lang).replace(/\s+/g, ' ').trim()} `;
   let due: Day | undefined;
   let amount: number | undefined;
   let repeat: Repeat | undefined;
   let anchor: number | undefined;
+  let time: Time | undefined;
 
   const take = (re: RegExp, fn: (m: RegExpMatchArray) => boolean) => {
     const m = text.match(re);
@@ -72,6 +74,9 @@ export function parse(input: string, today: Day, { lang = 'en', monthFirst = fal
   };
   take(rx(`(?:for\\s+)?(?:₹|r\\$|[a-z]{0,2}\\$|€|£|¥|rs\\.?|rp\\.?|inr|usd|eur|gbp|brl|idr|jpy|chf|mxn|aed|kr)\\s?${NUM}(?:/-)?`), setAmount);
   if (amount === undefined) take(rx(`(?:for\\s+)?${NUM}\\s?(?:₹|€|£|¥|\\$|rs|inr|usd|eur|gbp|brl|idr|jpy|chf|mxn|aed|kr|rupees|dollars|euros?|pounds|reais|pesos|rupiah|रुपये|रुपए)`), setAmount);
+
+  // A time of day: "4:30pm", "at 16:30", "9 am".
+  take(rx('(?:(?:at|by|@)\\s*)?(\\d{1,2}(?::\\d{2})?\\s?[ap]\\.?m\\.?|\\d{1,2}:\\d{2})'), (m) => { time = readTime(m[1]) ?? undefined; return !!time; });
 
   // 2. Repeats.
   const setRepeat = (unit: Repeat['unit'], n = 1) => {
@@ -159,7 +164,10 @@ export function parse(input: string, today: Day, { lang = 'en', monthFirst = fal
   if (!due) take(rx('(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)'), (m) => dayOfMonth(+m[1]));
 
   // 4. What it is, then a bare number as the price where a price makes sense.
-  const { kind, shelf } = localKind(text, lang) ?? kindOf(text);
+  const found = localKind(text, lang) ?? kindOf(text);
+  const { shelf } = found;
+  // "Vitamin D daily 9pm" is something to take, not a pack that expires.
+  const kind = found.kind === 'medicine' && repeat && time ? 'other' : found.kind;
   if (amount === undefined && (kind === 'bill' || kind === 'subscription' || kind === 'trial')) {
     // The 365 in "Office 365" is part of the name.
     take(new RegExp(`(?<=\\s)(?<!\\b(?:office|microsoft)\\s)(?:for\\s+)?${NUM}(?=[\\s,.])`, 'i'), setAmount);
@@ -171,6 +179,8 @@ export function parse(input: string, today: Day, { lang = 'en', monthFirst = fal
   if (!repeat && kind === 'subscription') repeat = { unit: 'month', n: 1 };
 
   let guessed = false;
+  // A time without a date means the next time the clock shows it.
+  if (!due && time && (!repeat || (repeat as Repeat).unit === 'day')) due = clock && time <= clock ? addDays(today, 1) : today;
   if (!due && shelf !== undefined) { due = addDays(today, shelf); guessed = true; }
   // "Change filter every 3 months" with no date starts counting from today.
   if (!due && repeat && kind !== 'subscription' && kind !== 'bill') {
@@ -192,5 +202,6 @@ export function parse(input: string, today: Day, { lang = 'en', monthFirst = fal
     ...(repeat && { repeat }),
     ...(anchor && { anchor }),
     ...(guessed && { guessed }),
+    ...(time && { time }),
   };
 }

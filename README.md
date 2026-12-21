@@ -1,6 +1,6 @@
 # Before
 
-A phone app that catches things before they expire, renew or go overdue. Type one line ("Netflix 649 monthly on 12"), get at most one reminder a day.
+A phone app that catches things before they expire, renew or go overdue. Type one line ("Netflix 649 monthly on 12"), get at most one daily reminder, plus an alert for items with a time ("Dentist tomorrow 4:30pm").
 
 Built with Expo SDK 58 and React Native, for Android and iOS. Data stays on the phone.
 
@@ -28,7 +28,9 @@ That APK is signed with the debug key. It is fine for testing, but Play will not
 - `src/lib/parse.ts` turns a typed line into an item. Add words and shelf lives here.
 - `src/i18n/` has one file of screen text per language (en, es, pt, fr, de, hi, id). `words.ts` holds the words each language uses when typing dates and categories
 - `src/lib/model.ts` holds item types, what each button does, money totals, and `FREE_LIMIT`
-- `src/lib/digest.ts` plans the daily reminder (60 at most, because iOS allows 64)
+- `src/lib/digest.ts` plans the daily reminder and timed alerts (60 at most on iOS, which allows 64)
+- `src/lib/clock.ts` reads times of day; `notify.ts` schedules everything and handles the buttons on notifications
+- `src/lib/cancel.ts` lists the known cancel pages
 - `src/lib/plus.tsx` handles purchases
 - `store/` has the Play listing text and privacy policy
 

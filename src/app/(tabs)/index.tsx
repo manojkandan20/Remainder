@@ -4,11 +4,14 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Linking, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Tr } from '@/i18n/index.ts';
+import { cancelLink } from '@/lib/cancel.ts';
+import { at, minutesUntil, timeOf } from '@/lib/clock.ts';
 import { addDays, diffDays, parts, type Day } from '@/lib/dates.ts';
 import { FREE_LIMIT, KINDS, type Action, type Item } from '@/lib/model.ts';
 import { parse } from '@/lib/parse.ts';
 import { usePlus } from '@/lib/plus';
 import { MONTH_FIRST, newId, useStore } from '@/lib/store';
+import { useNow } from '@/lib/useNow';
 import { Button, Chip, DayDot, dotColor, F, Heading, Press, s, Txt, useTheme } from '@/ui/kit';
 import { ToastBar } from '@/ui/ToastBar';
 
@@ -53,18 +56,24 @@ function WeekStrip({ items, today, picked, onPick }: { items: Item[]; today: Day
   );
 }
 
-function Row({ item, today, open, onToggle, onAct }: { item: Item; today: Day; open: boolean; onToggle: () => void; onAct: (a: Action) => void }) {
+function Row({ item, today, now, open, onToggle, onAct }: { item: Item; today: Day; now: Date; open: boolean; onToggle: () => void; onAct: (a: Action) => void }) {
   const t = useTheme();
-  const { tr } = useStore();
+  const { tr, snooze, say } = useStore();
   const { actions } = KINDS[item.kind];
-  const line = tr.cap(tr.due(item.kind, item.due, today));
+  const line = tr.cap(`${tr.due(item.kind, item.due, today)}${item.time ? `, ${tr.clock(item.time)}` : ''}`);
+  const left = item.time && item.due === today ? minutesUntil(at(item.due, item.time), now) : null;
+  const countdown = left === null ? null : tr.cap(tr.countdown(left));
+  const late = item.due < today || (left !== null && left < 0);
+  const quiet = item.snooze && item.snooze > today ? tr.t('z_quiet', { date: tr.date(item.snooze, today) }) : null;
+  const near = diffDays(today, item.due) <= 7;
+  const cancel = item.kind === 'subscription' || item.kind === 'trial' ? cancelLink(item.name) : null;
   const guess = item.guessed ? tr.t('check_pack') : null;
   const cash = item.amount !== undefined ? tr.money(item.amount) : null;
   return (
     <View style={{ backgroundColor: open ? t.card : 'transparent', borderRadius: 18, marginHorizontal: -10, paddingHorizontal: 10 }}>
       <Press
         accessibilityState={{ expanded: open }} aria-expanded={open} onPress={onToggle} radius={16}
-        accessibilityLabel={[item.name, line, cash, guess].filter(Boolean).join('. ')}
+        accessibilityLabel={[item.name, line, countdown, cash, guess, quiet].filter(Boolean).join('. ')}
         accessibilityHint={tr.t(open ? 'h_close' : 'h_open')}
         // Screen-reader users can finish an item from its row, without opening it.
         accessibilityActions={actions.map((a) => ({ name: a.id, label: tr.t(a.label) }))}
@@ -77,14 +86,20 @@ function Row({ item, today, open, onToggle, onAct }: { item: Item; today: Day; o
             <Txt f="strong" size={18} style={{ flexShrink: 1 }}>{item.name}</Txt>
             {cash && <Txt f="label" size={20}>{cash}</Txt>}
           </View>
-          <Txt f={item.due < today ? 'medium' : 'body'} color={item.due < today ? t.alert : t.soft}>{line}</Txt>
+          <Txt f={late ? 'medium' : 'body'} color={late ? t.alert : t.soft}>{line}</Txt>
+          {countdown && <Txt f="strong" color={late ? t.alert : t.ink}>{countdown}</Txt>}
+          {quiet && <Txt size={15} color={t.soft}>{quiet}</Txt>}
           {guess && <Txt size={15} color={t.soft}>{guess}</Txt>}
         </View>
         <Feather name={open ? 'chevron-up' : 'chevron-down'} size={20} color={t.soft} />
       </Press>
       {open && (
         <View style={{ gap: 10, paddingBottom: 14, paddingTop: 4 }}>
+          {item.note && <Txt selectable style={{ lineHeight: 23, paddingBottom: 4 }}>{item.note}</Txt>}
           {actions.map((a, k) => <Button key={a.id} label={tr.t(a.label)} quiet={k > 0} onPress={() => onAct(a)} />)}
+          {left !== null && <Button quiet icon="clock" label={tr.t('z_hour_b')} onPress={() => { onToggle(); snooze(item.id, 'hour'); }} />}
+          {near && <Button quiet icon="bell" label={tr.t('z_day_b')} onPress={() => { onToggle(); snooze(item.id, 'day'); }} />}
+          {cancel && <Button quiet icon="external-link" label={tr.t(cancel.known ? 'x_page' : 'x_find')} onPress={() => { Linking.openURL(cancel.url).catch(() => say(tr.t('x_link_f'))); }} />}
           <Button quiet icon="edit-2" label={tr.t('edit')} onPress={() => router.push(`/item/${item.id}`)} />
         </View>
       )}
@@ -93,21 +108,28 @@ function Row({ item, today, open, onToggle, onAct }: { item: Item; today: Day; o
 }
 
 export default function Home() {
-  const { state, tr, today, act, saveItem, say, permission, askForReminders } = useStore();
+  const { state, tr, today, act, saveItem, say, permission, exact, askForReminders, askForExact } = useStore();
+  const now = useNow();
   const plus = usePlus();
   const t = useTheme();
   const inset = useSafeAreaInsets();
   const [text, setText] = useState('');
   const [picked, setPicked] = useState<Day | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
   const [typing, setTyping] = useState(false);
   const { items } = state;
 
-  const draft = useMemo(() => (text.trim() ? parse(text, today, { lang: tr.lang, monthFirst: MONTH_FIRST }) : null), [text, today, tr]);
+  const draft = useMemo(() => (text.trim() ? parse(text, today, { lang: tr.lang, monthFirst: MONTH_FIRST, clock: timeOf(now) }) : null), [text, today, tr, now]);
   // Yesterday's filter would show an empty list after midnight.
   const filter = picked && picked >= today ? picked : null;
+  const searchable = items.length >= 6;
+  const q = searchable ? query.trim().toLocaleLowerCase(tr.lang) : '';
   const groups = useMemo(() => {
-    const sorted = [...items].sort((a, b) => (a.due === b.due ? a.name.localeCompare(b.name) : a.due < b.due ? -1 : 1));
+    const key = (i: Item) => `${i.due} ${i.time ?? '99'}`;
+    const sorted = items
+      .filter((i) => !q || [i.name, i.note ?? '', tr.t(`k_${i.kind}`)].some((v) => v.toLocaleLowerCase(tr.lang).includes(q)))
+      .sort((a, b) => (key(a) === key(b) ? a.name.localeCompare(b.name) : key(a) < key(b) ? -1 : 1));
     if (filter) return [{ title: tr.cap(`${tr.weekday(filter)}, ${tr.date(filter, today)}`), items: sorted.filter((i) => i.due === filter) }];
     const week = addDays(today, 7);
     const month = addDays(today, 31);
@@ -117,7 +139,7 @@ export default function Home() {
       { title: tr.t('g_30'), items: sorted.filter((i) => i.due >= week && i.due < month) },
       { title: tr.t('g_later'), items: sorted.filter((i) => i.due >= month) },
     ].filter((g) => g.items.length);
-  }, [items, today, filter, tr]);
+  }, [items, today, filter, tr, q]);
 
   // The typed line is kept while the full form is open, and cleared only if something was saved there.
   const countAtForm = useRef<number | null>(null);
@@ -142,6 +164,7 @@ export default function Home() {
     saveItem({ ...draft, due, anchor: monthly ? draft.anchor ?? parts(due).d : undefined, id: newId(), created: today });
     say(tr.t('added', { name: draft.name, date: tr.date(due, today) }));
     setText('');
+    setQuery('');
     setPicked(null);
   };
 
@@ -160,10 +183,10 @@ export default function Home() {
         {count > 0 ? <WeekStrip items={items} today={today} picked={filter} onPick={(d) => { setPicked(d); setOpen(null); }} /> : (
           <View style={{ marginTop: 14, gap: 18 }}>
             <Txt size={18} color={t.soft} style={{ lineHeight: 26 }}>
-              {tr.t('intro')}
+              {tr.t('intro')} {tr.t('intro_time')}
             </Txt>
             <Txt accessibilityRole="header" f="strong" size={17}>{tr.t('try_one')}</Txt>
-            <View style={s.wrap}>{(['ex_food', 'ex_sub', 'ex_doc', 'ex_bill'] as const).map((k) => tr.example(k)).map((e) => <Chip key={e} label={e} onPress={() => setText(e)} />)}</View>
+            <View style={s.wrap}>{(['ex_time', 'ex_food', 'ex_sub', 'ex_doc', 'ex_bill'] as const).map((k) => tr.example(k)).map((e) => <Chip key={e} label={e} onPress={() => setText(e)} />)}</View>
           </View>
         )}
 
@@ -174,12 +197,28 @@ export default function Home() {
           </View>
         )}
 
+        {permission === 'granted' && !exact && items.some((i) => i.time) && (
+          <View style={{ backgroundColor: t.tint, borderRadius: 18, padding: 16, marginTop: 20, gap: 12 }}>
+            <Txt style={{ lineHeight: 23 }}>{tr.t('s_exact_n')}</Txt>
+            <Button icon="clock" label={tr.t('s_exact_b')} onPress={() => { askForExact().catch(() => Linking.openSettings()); }} />
+          </View>
+        )}
+
+        {searchable && (
+          <TextInput
+            value={query} onChangeText={setQuery} maxLength={60} maxFontSizeMultiplier={1.6} returnKeyType="search" clearButtonMode="while-editing"
+            placeholder={tr.t('q_find')} placeholderTextColor={t.soft} accessibilityLabel={tr.t('q_find')}
+            style={{ minHeight: 50, marginTop: 20, borderRadius: 14, borderWidth: 1.5, borderColor: t.edge, backgroundColor: t.card, color: t.ink, fontFamily: F.body, fontSize: 17, paddingHorizontal: 14 }}
+          />
+        )}
+        {q !== '' && groups.every((g) => !g.items.length) && <Txt color={t.soft} style={{ marginTop: 16 }}>{tr.t('q_none', { q: query.trim() })}</Txt>}
+
         {groups.map((g) => (
           <View key={g.title}>
             <Heading>{g.title}</Heading>
-            {g.items.length === 0 && <Txt color={t.soft}>{tr.t('none_day')}</Txt>}
+            {g.items.length === 0 && !q && <Txt color={t.soft}>{tr.t('none_day')}</Txt>}
             {g.items.map((i) => (
-              <Row key={i.id} item={i} today={today} open={open === i.id} onToggle={() => setOpen(open === i.id ? null : i.id)} onAct={(a) => onAct(i, a)} />
+              <Row key={i.id} item={i} today={today} now={now} open={open === i.id} onToggle={() => setOpen(open === i.id ? null : i.id)} onAct={(a) => onAct(i, a)} />
             ))}
             {filter && <Button quiet label={tr.t('show_all')} style={{ marginTop: 14 }} onPress={() => setPicked(null)} />}
           </View>
@@ -201,6 +240,7 @@ export default function Home() {
                   {[
                     tr.t(`k_${draft.kind}`),
                     draft.due ? `${tr.relative(draft.due, today)}${draft.guessed ? ` (${tr.t('guess')})` : ''}` : tr.t('when_due'),
+                    draft.time && tr.clock(draft.time),
                     draft.repeat && tr.repeat(draft.repeat).toLocaleLowerCase(tr.lang),
                     draft.amount !== undefined && tr.money(draft.amount),
                   ].filter(Boolean).join(', ')}

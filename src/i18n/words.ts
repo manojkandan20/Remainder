@@ -117,6 +117,33 @@ const word = (body: string) => new RegExp(`(?<![\\p{L}\\p{M}])(?:${body})(?![\\p
 const EN_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const EN_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
+const PART_PM = 'दोपहर|शाम|रात|de la tarde|de la noche|da tarde|da noite|du soir|de l[’\']après-midi|abends|nachmittags|sore|malam';
+const PART_AM = 'सुबह|de la mañana|da manhã|du matin|morgens|vormittags|pagi|siang';
+const CLOCK: Partial<Record<Lang, [string, string]>> = {
+  es: ['a las? ', ''], pt: ['(?:às? )?', 'h'], fr: ['(?:à )?', 'h'], de: ['(?:um )?', ' ?uhr'], hi: ['', ' ?बजे'], id: ['(?:jam|pukul) ', ''],
+};
+
+/** Rewrites "à 16h30", "um 16 Uhr", "शाम 5 बजे" as "at 16:30". Runs first, before numbers are read as anything else. */
+export function timeWords(input: string, lang: Lang): string {
+  const c = CLOCK[lang];
+  if (!c) return input;
+  const s = input.normalize('NFC').replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966));
+  const parts = `${PART_PM}|${PART_AM}`;
+  // "16h30" keeps its minutes after the h; everywhere else the unit word comes last.
+  const clock = c[1] === 'h' ? '(\\d{1,2}) ?h ?(\\d{2})?' : `(\\d{1,2})(?:[:.](\\d{2}))?${c[1]}`;
+  return s.replace(new RegExp(`(?<![\\p{L}\\p{M}\\d.:/])(?:(${parts}) )?${c[0]}${clock}(?: (${parts}))?(?: को)?(?![\\p{L}\\p{M}\\d])`, 'giu'), (whole, before, h, m, after) => {
+    const pm = new RegExp(`^(?:${PART_PM})$`, 'iu').test(before ?? after ?? '');
+    const am = new RegExp(`^(?:${PART_AM})$`, 'iu').test(before ?? after ?? '');
+    let hour = Number(h);
+    if (hour > 23 || Number(m ?? 0) > 59) return whole;
+    // "रात 12 बजे" is midnight, "siang 1" is 1 in the afternoon.
+    if (/^(?:रात|malam|de la noche|da noite)$/iu.test(before ?? after ?? '') && hour === 12) hour = 0;
+    else if ((pm && hour < 12) || (/^siang$/i.test(after ?? '') && hour < 6)) hour += 12;
+    else if (am && hour === 12 && !/^siang$/i.test(after ?? '')) hour = 0;
+    return `at ${hour}:${m ?? '00'}`;
+  });
+}
+
 export function toEnglish(input: string, lang: Lang): string {
   // Devanagari digits, and French-style spaces inside numbers, become plain digits.
   let s = input.normalize('NFC').replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966)).replace(/(\d)[\u00a0\u202f](?=\d{3})/g, '$1');

@@ -16,7 +16,7 @@ const H24 = getCalendars()[0]?.uses24hourClock ?? false;
 const clock = (h: number) => (H24 ? `${h}:00` : `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`);
 
 export default function SettingsScreen() {
-  const { state, tr, today, permission, askForReminders, setSettings, restore, say } = useStore();
+  const { state, tr, today, permission, exact, askForReminders, askForExact, setSettings, restore, say } = useStore();
   const plus = usePlus();
   const t = useTheme();
   const [error, setError] = useState(false);
@@ -45,6 +45,14 @@ export default function SettingsScreen() {
         {permission === 'ask' && <Button icon="bell" label={tr.t('rem_on')} onPress={() => { askForReminders().catch(() => say(tr.t('rem_fail'))); }} />}
         {permission === 'blocked' && <Button icon="bell-off" label={tr.t('rem_allow')} onPress={() => { Linking.openSettings(); }} />}
       </View>
+
+      {permission === 'granted' && !exact && (
+        <>
+          <Heading>{tr.t('s_timed')}</Heading>
+          <Txt color={t.soft} style={note}>{tr.t('s_exact_n')}</Txt>
+          <Button quiet icon="clock" label={tr.t('s_exact_b')} onPress={() => { askForExact().catch(() => { Linking.openSettings(); }); }} />
+        </>
+      )}
 
       <Heading>{tr.t('s_lang')}</Heading>
       <View accessibilityRole="radiogroup" accessibilityLabel={tr.t('s_lang')} style={s.wrap}>
