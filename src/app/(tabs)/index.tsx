@@ -7,7 +7,8 @@ import type { Tr } from '@/i18n/index.ts';
 import { cancelLink } from '@/lib/cancel.ts';
 import { at, minutesUntil, timeOf } from '@/lib/clock.ts';
 import { addDays, diffDays, parts, type Day } from '@/lib/dates.ts';
-import { FREE_LIMIT, KINDS, type Action, type Item } from '@/lib/model.ts';
+import { nextSlot } from '@/lib/digest.ts';
+import { actionsOf, FREE_LIMIT, type Action, type Item } from '@/lib/model.ts';
 import { parse } from '@/lib/parse.ts';
 import { usePlus } from '@/lib/plus';
 import { MONTH_FIRST, newId, useStore } from '@/lib/store';
@@ -15,14 +16,15 @@ import { useNow } from '@/lib/useNow';
 import { Button, Chip, DayDot, dotColor, F, Heading, Press, s, Txt, useTheme } from '@/ui/kit';
 import { ToastBar } from '@/ui/ToastBar';
 
-function headline(items: Item[], today: Day, tr: Tr): string {
+function headline(all: Item[], today: Day, tr: Tr): string {
+  const items = all.filter((i) => !i.hours); // Habits run all day; they are not something to finish.
   const late = items.filter((i) => i.due < today).length;
   const now = items.filter((i) => i.due === today).length;
   if (late && now) return tr.t('head_both', { n: now, m: late });
   if (late) return late === 1 ? tr.t('head_late_1') : tr.t('head_late_n', { n: late });
   if (now) return now === 1 ? tr.t('head_now_1') : tr.t('head_now_n', { n: now });
   const next = items.reduce<Item | null>((a, i) => (!a || i.due < a.due ? i : a), null);
-  if (!next) return tr.t('head_empty');
+  if (!next) return tr.t(all.length ? 'clear_week' : 'head_empty');
   const n = diffDays(today, next.due);
   return n === 1 ? tr.t('clear_tomorrow') : n < 7 ? tr.t('clear_until', { day: tr.weekday(next.due) }) : tr.t('clear_week');
 }
@@ -34,7 +36,7 @@ function WeekStrip({ items, today, picked, onPick }: { items: Item[]; today: Day
     <View style={{ flexDirection: 'row', marginTop: 16, marginHorizontal: -6 }}>
       {Array.from({ length: 7 }, (_, k) => {
         const day = addDays(today, k);
-        const count = items.filter((i) => i.due === day).length;
+        const count = items.filter((i) => i.due === day && !i.hours).length;
         const [bg, fg] = dotColor(day, t);
         const on = picked === day;
         return (
@@ -59,13 +61,17 @@ function WeekStrip({ items, today, picked, onPick }: { items: Item[]; today: Day
 function Row({ item, today, now, open, onToggle, onAct }: { item: Item; today: Day; now: Date; open: boolean; onToggle: () => void; onAct: (a: Action) => void }) {
   const t = useTheme();
   const { tr, snooze, say } = useStore();
-  const { actions } = KINDS[item.kind];
-  const line = tr.cap(`${tr.due(item.kind, item.due, today)}${item.time ? `, ${tr.clock(item.time)}` : ''}`);
-  const left = item.time && item.due === today ? minutesUntil(at(item.due, item.time), now) : null;
-  const countdown = left === null ? null : tr.cap(tr.countdown(left));
-  const late = item.due < today || (left !== null && left < 0);
+  const actions = actionsOf(item);
+  const habit = item.hours && item.time ? { ...item.hours, from: item.time } : null;
+  const slot = habit ? nextSlot(item, now, today) : undefined;
+  const line = tr.cap(habit ? tr.t('h_line', { n: habit.n, a: tr.clock(habit.from), b: tr.clock(habit.until) }) : `${tr.due(item.kind, item.due, today)}${item.time ? `, ${tr.clock(item.time)}` : ''}`);
+  const left = !habit && item.time && item.due === today ? minutesUntil(at(item.due, item.time), now) : null;
+  const countdown = habit
+    ? tr.cap(slot ? tr.t('h_next', { when: tr.countdown(minutesUntil(at(today, slot), now)) }) : tr.t('h_rest', { when: item.due > today ? tr.relative(item.due, today) : tr.t('tomorrow') }))
+    : left === null ? null : tr.cap(tr.countdown(left));
+  const late = (!habit && item.due < today) || (left !== null && left < 0);
   const quiet = item.snooze && item.snooze > today ? tr.t('z_quiet', { date: tr.date(item.snooze, today) }) : null;
-  const near = diffDays(today, item.due) <= 7;
+  const near = !habit && diffDays(today, item.due) <= 7;
   const cancel = item.kind === 'subscription' || item.kind === 'trial' ? cancelLink(item.name) : null;
   const guess = item.guessed ? tr.t('check_pack') : null;
   const cash = item.amount !== undefined ? tr.money(item.amount) : null;
@@ -116,6 +122,7 @@ export default function Home() {
   const [text, setText] = useState('');
   const [picked, setPicked] = useState<Day | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const openIdeas = () => { Keyboard.dismiss(); router.push('/ideas'); };
   const [query, setQuery] = useState('');
   const [typing, setTyping] = useState(false);
   const { items } = state;
@@ -178,7 +185,14 @@ export default function Home() {
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.page, { paddingTop: inset.top + 14 }]}>
-        <Txt accessibilityRole="header" maxFontSizeMultiplier={1.4} f="display" size={36} style={{ lineHeight: 40 }}>{headline(items, today, tr)}</Txt>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+          <Txt accessibilityRole="header" maxFontSizeMultiplier={1.4} f="display" size={36} style={{ lineHeight: 40, flex: 1 }}>{headline(items, today, tr)}</Txt>
+          {count > 0 && (
+            <Press accessibilityLabel={tr.t('i_open')} onPress={openIdeas} radius={24} style={{ width: 48, height: 48, alignItems: 'center', backgroundColor: t.card }}>
+              <Feather name="grid" size={22} color={t.ink} />
+            </Press>
+          )}
+        </View>
 
         {count > 0 ? <WeekStrip items={items} today={today} picked={filter} onPick={(d) => { setPicked(d); setOpen(null); }} /> : (
           <View style={{ marginTop: 14, gap: 18 }}>
@@ -187,6 +201,7 @@ export default function Home() {
             </Txt>
             <Txt accessibilityRole="header" f="strong" size={17}>{tr.t('try_one')}</Txt>
             <View style={s.wrap}>{(['ex_time', 'ex_food', 'ex_sub', 'ex_doc', 'ex_bill'] as const).map((k) => tr.example(k)).map((e) => <Chip key={e} label={e} onPress={() => setText(e)} />)}</View>
+            <Button icon="grid" label={tr.t('i_open')} onPress={openIdeas} />
           </View>
         )}
 
@@ -240,8 +255,8 @@ export default function Home() {
                   {[
                     tr.t(`k_${draft.kind}`),
                     draft.due ? `${tr.relative(draft.due, today)}${draft.guessed ? ` (${tr.t('guess')})` : ''}` : tr.t('when_due'),
-                    draft.time && tr.clock(draft.time),
-                    draft.repeat && tr.repeat(draft.repeat).toLocaleLowerCase(tr.lang),
+                    draft.hours && draft.time ? tr.t('h_line', { n: draft.hours.n, a: tr.clock(draft.time), b: tr.clock(draft.hours.until) }) : draft.time && tr.clock(draft.time),
+                    draft.repeat && !draft.hours && tr.repeat(draft.repeat).toLocaleLowerCase(tr.lang),
                     draft.amount !== undefined && tr.money(draft.amount),
                   ].filter(Boolean).join(', ')}
                 </Txt>

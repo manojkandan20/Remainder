@@ -27,7 +27,7 @@ const WORDS: Partial<Record<Lang, Words>> = {
     ],
     kinds: {
       trial: 'prueba', warranty: 'garant[ií]a', bill: 'factura|recibo|alquiler|renta|hipoteca|luz|electricidad|gas|internet|pr[eé]stamo|impuestos?', medicine: 'medicinas?|medicamentos?|pastillas?|jarabe|vitaminas?',
-      document: 'pasaporte|visado|visa|seguro|licencia|carn[eé]t?|dni|contrato|permiso', subscription: 'suscripci[oó]n|gimnasio', home: 'limpiar|cambiar|lavar|regar|filtro|revisi[oó]n',
+      document: 'pasaporte|visado|visa|seguro|licencia|carn[eé]t?|dni|contrato|permiso', birthday: 'cumpleaños|aniversario', subscription: 'suscripci[oó]n|gimnasio', home: 'limpiar|cambiar|lavar|regar|filtro|revisi[oó]n',
     },
     shelf: [[2, 'pescado|pollo|carne|gambas'], [3, 'sobras|ensalada|espinacas|fresas'], [4, 'leche|nata|champiñones'], [5, 'pan|pl[aá]tanos?|zumo|jugo'], [7, 'yogur(?:es)?|tomates?|uvas|pepinos?|verduras?|frutas?'], [14, 'queso|zanahorias?|manzanas?|naranjas?'], [21, 'huevos?'], [30, 'mantequilla']],
   },
@@ -43,7 +43,7 @@ const WORDS: Partial<Record<Lang, Words>> = {
     ],
     kinds: {
       trial: 'teste|avaliação', warranty: 'garantia', bill: 'conta|fatura|boleto|aluguel|condom[ií]nio|luz|energia|g[aá]s|internet|empr[eé]stimo|ipva|iptu|imposto', medicine: 'rem[eé]dios?|medicamentos?|comprimidos?|xarope|vitaminas?',
-      document: 'passaporte|visto|seguro|cnh|carteira|contrato|licença|rg', subscription: 'assinatura|academia|globoplay', home: 'limpar|trocar|lavar|regar|filtro|revisão',
+      document: 'passaporte|visto|seguro|cnh|carteira|contrato|licença|rg', birthday: 'anivers[aá]rio', subscription: 'assinatura|academia|globoplay', home: 'limpar|trocar|lavar|regar|filtro|revisão',
     },
     shelf: [[2, 'peixe|frango|carne|camarão'], [3, 'sobras|salada|espinafre|morangos?'], [4, 'leite|creme de leite|cogumelos?'], [5, 'pão|bananas?|suco'], [7, 'iogurtes?|tomates?|uvas|pepinos?|verduras?|frutas?'], [14, 'queijo|cenouras?|maçãs?|laranjas?'], [21, 'ovos?'], [30, 'manteiga']],
   },
@@ -59,7 +59,7 @@ const WORDS: Partial<Record<Lang, Words>> = {
     ],
     kinds: {
       trial: 'essai', warranty: 'garantie', bill: 'facture|loyer|électricité|gaz|internet|prêt|crédit|impôts?', medicine: 'médicaments?|comprimés?|sirop|vitamines?|pilules?',
-      document: 'passeport|visa|assurance|permis|contrat|carte d[’\']identité', subscription: 'abonnement|salle de sport', home: 'nettoyer|changer|laver|arroser|filtre|entretien|révision',
+      document: 'passeport|visa|assurance|permis|contrat|carte d[’\']identité', birthday: 'anniversaire', subscription: 'abonnement|salle de sport', home: 'nettoyer|changer|laver|arroser|filtre|entretien|révision',
     },
     shelf: [[2, 'poisson|poulet|viande|crevettes'], [3, 'restes|salade|épinards|fraises'], [4, 'lait|crème|champignons'], [5, 'pain|bananes?|jus'], [7, 'yaourts?|tomates?|raisins?|concombres?|légumes?|fruits?'], [14, 'fromage|carottes?|pommes?|oranges?'], [21, 'œufs?|oeufs?'], [30, 'beurre']],
   },
@@ -75,7 +75,7 @@ const WORDS: Partial<Record<Lang, Words>> = {
     ],
     kinds: {
       trial: 'probeabo|testphase|probemonat', warranty: 'garantie|gewährleistung', bill: 'rechnung|\\p{L}*rechnung|miete|strom|gas|internet|kredit|steuer|rundfunkbeitrag', medicine: 'medikamente?|tabletten?|hustensaft|vitamine?|salbe',
-      document: 'reisepass|personalausweis|ausweis|visum|\\p{L}*versicherung|führerschein|vertrag|tüv', subscription: 'abo|abonnement|fitnessstudio|mitgliedschaft', home: 'putzen|wechseln|waschen|gießen|filter|wartung|reinigen',
+      document: 'reisepass|personalausweis|ausweis|visum|\\p{L}*versicherung|führerschein|vertrag|tüv', birthday: 'geburtstag|hochzeitstag|jahrestag', subscription: 'abo|abonnement|fitnessstudio|mitgliedschaft', home: 'putzen|wechseln|waschen|gießen|filter|wartung|reinigen',
     },
     shelf: [[2, 'fisch|hähnchen|fleisch|hackfleisch|garnelen'], [3, 'reste|salat|spinat|erdbeeren'], [4, 'milch|sahne|champignons|pilze'], [5, 'brot|brötchen|bananen?|saft'], [7, 'joghurt|quark|tomaten?|trauben|gurken?|gemüse|obst'], [14, 'käse|karotten?|möhren?|äpfel|orangen?'], [21, 'eier'], [30, 'butter']],
   },
@@ -90,7 +90,7 @@ const WORDS: Partial<Record<Lang, Words>> = {
     ],
     kinds: {
       trial: 'ट्रायल', warranty: 'वारंटी|गारंटी', bill: 'बिल|किराया|बिजली|गैस|इंटरनेट|लोन|कर्ज|फ़ीस|फीस|किस्त|रिचार्ज', medicine: 'दवा|दवाई|दवाइयाँ|गोली|गोलियाँ|सिरप',
-      document: 'पासपोर्ट|वीज़ा|वीजा|बीमा|लाइसेंस|प्रमाणपत्र|पॉलिसी', subscription: 'सब्सक्रिप्शन|जिम', home: 'सफ़ाई|सफाई|साफ|बदलना|बदलें|सर्विस|फ़िल्टर|फिल्टर',
+      document: 'पासपोर्ट|वीज़ा|वीजा|बीमा|लाइसेंस|प्रमाणपत्र|पॉलिसी', birthday: 'जन्मदिन|सालगिरह', subscription: 'सब्सक्रिप्शन|जिम', home: 'सफ़ाई|सफाई|साफ|बदलना|बदलें|सर्विस|फ़िल्टर|फिल्टर',
     },
     shelf: [[2, 'मछली|चिकन|मटन|मांस|कीमा'], [3, 'पालक|धनिया|सलाद|दाल|बचा खाना'], [4, 'दूध|मलाई|मशरूम'], [5, 'ब्रेड|केल[ाे]|पनीर|जूस'], [7, 'दही|टमाटर|अंगूर|खीरा|सब्ज़ी|सब्जी|फल|आम'], [14, 'चीज़|गाजर|सेब|संतर[ाे]'], [21, 'अंड[ाे]'], [30, 'मक्खन']],
   },
@@ -106,7 +106,7 @@ const WORDS: Partial<Record<Lang, Words>> = {
     ],
     kinds: {
       trial: 'uji coba|percobaan', warranty: 'garansi', bill: 'tagihan|sewa|kontrakan|kos|listrik|pdam|gas|internet|cicilan|pajak|pulsa|bpjs', medicine: 'obat|pil|sirup|vitamin',
-      document: 'paspor|visa|asuransi|sim|stnk|ktp|kontrak|surat', subscription: 'langganan|vidio', home: 'bersihkan|ganti|cuci|siram|filter|servis',
+      document: 'paspor|visa|asuransi|sim|stnk|ktp|kontrak|surat', birthday: 'ulang tahun|hari jadi', subscription: 'langganan|vidio', home: 'bersihkan|ganti|cuci|siram|filter|servis',
     },
     shelf: [[2, 'ikan|ayam|daging|udang'], [3, 'sisa makanan|bayam|kangkung|selada|stroberi'], [4, 'susu|krim|jamur|tempe'], [5, 'roti|pisang|tahu|jus'], [7, 'yogurt|tomat|anggur|timun|sayur(?:an)?|buah'], [14, 'keju|wortel|apel|jeruk'], [21, 'telur|telor'], [30, 'mentega']],
   },

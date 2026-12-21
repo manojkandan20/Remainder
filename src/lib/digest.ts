@@ -3,7 +3,7 @@
 import { at } from './clock.ts';
 import { addDays, diffDays, parts, type Day } from './dates.ts';
 import type { Tr } from '../i18n/index.ts';
-import { advance, earlyOf, leadsOf, type Action, KINDS, type Item } from './model.ts';
+import { actionsOf, advance, earlyOf, leadsOf, slotsOf, type Action, type Item } from './model.ts';
 
 /** `only` is set when the message is about a single item, so it can carry buttons. */
 export type Digest = { day: Day; title: string; body: string; only?: { item: Item; due: Day } };
@@ -49,35 +49,49 @@ export function planDigests(items: Item[], now: Date, today: Day, hour: number, 
   });
 }
 
-/** Alerts for items with a time of day, soonest first. */
+/** Alerts for items with a time of day, soonest first. Daily ones never crowd out a single appointment. */
 export function planAlerts(items: Item[], now: Date, tr: Tr, max: number): Alert[] {
-  const out: Alert[] = [];
+  const once: Alert[] = [];
+  const daily: Alert[] = [];
   for (const item of items) {
-    const push = (when: Date, due: Day) => {
-      if (when > now) out.push({ when, title: item.name, body: tr.cap(`${tr.due(item.kind, due, due)}${item.time ? `, ${tr.clock(item.time)}` : ''}`), item, due });
+    const list = item.repeat?.unit === 'day' ? daily : once;
+    const push = (when: Date, due: Day, time?: string) => {
+      if (when <= now || list.some((a) => a.item === item && a.when.getTime() === when.getTime())) return;
+      const body = item.hours ? tr.clock(time ?? item.time!) : tr.cap(`${tr.due(item.kind, due, due)}${item.time ? `, ${tr.clock(item.time)}` : ''}`);
+      list.push({ when, title: item.name, body, item, due });
     };
     if (item.again) push(new Date(item.again), item.due);
-    if (!item.time) continue;
-    const early = earlyOf(item) * 60_000;
-    const moment = (day: Day) => new Date(at(day, item.time!).getTime() - early);
-    if (item.snooze && item.snooze !== item.due) push(moment(item.snooze), item.due);
+    const slots = slotsOf(item);
+    if (!slots.length) continue;
+    const early = item.hours ? 0 : earlyOf(item) * 60_000;
+    const moment = (day: Day, time: string) => new Date(at(day, time).getTime() - early);
+    if (item.snooze && item.repeat?.unit !== 'day') push(moment(item.snooze, slots[0]), item.due);
     let due = item.due;
     for (let k = 0, found = 0; k < 5000 && found < max; k++) {
-      const when = moment(due);
-      if (when > now && !(item.snooze && due < item.snooze)) { push(when, due); found++; }
-      if (!item.repeat) break;
+      if (!(item.snooze && due < item.snooze)) {
+        for (const time of slots) {
+          const when = moment(due, time);
+          if (when > now) { push(when, due, time); found++; }
+        }
+      }
+      if (!item.repeat || at(due, slots[0]).getTime() - now.getTime() > HORIZON * 86_400_000) break;
       due = advance(due, item.repeat, item.anchor);
-      if (when.getTime() - now.getTime() > HORIZON * 86_400_000) break;
     }
   }
-  return out.sort((a, b) => a.when.getTime() - b.when.getTime()).slice(0, max);
+  const soonest = (a: Alert, b: Alert) => a.when.getTime() - b.when.getTime();
+  const kept = once.sort(soonest).slice(0, daily.length ? Math.ceil(max / 2) : max);
+  return [...kept, ...daily.sort(soonest).slice(0, max - kept.length)].sort(soonest);
 }
 
+/** When a habit alerts next today, if it still does. */
+export const nextSlot = (item: Item, now: Date, today: Day): string | undefined =>
+  item.due > today || (item.snooze && item.snooze > today) ? undefined : slotsOf(item).find((time) => at(today, time) > now);
+
 /** The one-tap answer a notification may offer. Choices that end or cancel something need the app. */
-export const quickAction = (item: Item): Action | undefined => KINDS[item.kind].actions.find((a) => ['used', 'paid', 'done'].includes(a.id) && item.kind !== 'warranty');
+export const quickAction = (item: Item): Action | undefined => actionsOf(item).find((a) => ['used', 'paid', 'done', 'rest'].includes(a.id) && item.kind !== 'warranty');
 
 /** Whether a button on an old notification still applies, so one bill is never paid twice. */
-export const stillOpen = (item: Item, due: Day) => (item.kind === 'other' || item.kind === 'home' ? item.due <= due : item.due === due);
+export const stillOpen = (item: Item, due: Day) => (item.kind === 'other' || item.kind === 'home' || item.kind === 'birthday' || item.hours ? item.due <= due : item.due === due);
 
 /** Local wall-clock time for a digest. */
 export function digestTime(day: Day, hour: number): Date {

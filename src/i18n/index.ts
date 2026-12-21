@@ -7,6 +7,7 @@ import { es } from './es.ts';
 import { fr } from './fr.ts';
 import { hi } from './hi.ts';
 import { id } from './id.ts';
+import { ideaName, type IdeaId } from './ideas.ts';
 import { pt } from './pt.ts';
 
 export type { Key } from './en.ts';
@@ -18,8 +19,8 @@ export const LANGS: { code: Lang; name: string }[] = [
 ];
 export const isLang = (v: unknown): v is Lang => typeof v === 'string' && Object.keys(DICTS).includes(v);
 
-const VERB: Record<Kind, 'use' | 'pay' | 'renew' | 'cancel' | 'expire' | 'end' | 'do' | 'due'> = {
-  food: 'use', bill: 'pay', subscription: 'renew', trial: 'cancel', document: 'expire', medicine: 'expire', warranty: 'end', home: 'do', other: 'due',
+const VERB: Record<Kind, 'use' | 'pay' | 'renew' | 'cancel' | 'expire' | 'end' | 'do' | 'due' | 'be'> = {
+  food: 'use', bill: 'pay', subscription: 'renew', trial: 'cancel', document: 'expire', medicine: 'expire', warranty: 'end', home: 'do', birthday: 'be', other: 'due',
 };
 
 export type Tr = ReturnType<typeof makeTr>;
@@ -53,6 +54,7 @@ export function makeTr(lang: Lang, region: string | null | undefined, currency: 
       const [h, m] = time.split(':');
       return use24 ? `${Number(h)}:${m}` : `${Number(h) % 12 || 12}:${m} ${Number(h) < 12 ? 'am' : 'pm'}`;
     },
+    idea: (key: IdeaId) => ideaName(key, lang),
     /** Counts down to a moment today: "in 2 h 15 min", "now", "20 min ago". */
     countdown: (n: number) => (n === 0 ? t('now') : n > 0 ? t('in', { span: minutes(n) }) : t('ago', { span: minutes(-n) })),
     early: (n: number) => (n === 0 ? t('early_0') : t('early_n', { span: minutes(n) })),

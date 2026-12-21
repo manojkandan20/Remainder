@@ -30,6 +30,8 @@ That APK is signed with the debug key. It is fine for testing, but Play will not
 - `src/lib/model.ts` holds item types, what each button does, money totals, and `FREE_LIMIT`
 - `src/lib/digest.ts` plans the daily reminder and timed alerts (60 at most on iOS, which allows 64)
 - `src/lib/clock.ts` reads times of day; `notify.ts` schedules everything and handles the buttons on notifications
+- `src/lib/ideas.ts` has the ready-made everyday reminders, with their names in `src/i18n/ideas.ts`
+- `src/lib/lock.ts` and `src/ui/LockGate.tsx` lock the app with the phone's own fingerprint, face or PIN
 - `src/lib/cancel.ts` lists the known cancel pages
 - `src/lib/plus.tsx` handles purchases
 - `store/` has the Play listing text and privacy policy

@@ -11,7 +11,7 @@ export type Permission = 'granted' | 'ask' | 'blocked';
 const CHANNEL = 'daily';
 const TIMED = 'timed';
 // iOS keeps 64 in total, so timed alerts and daily reminders share its room.
-const MAX_ALERTS = Platform.OS === 'ios' ? 30 : 100;
+const MAX_ALERTS = Platform.OS === 'ios' ? 30 : 150;
 
 Notifications.setNotificationHandler({
   handleNotification: async (n) => ({ shouldPlaySound: n.request.content.data?.timed === true, shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true }),
@@ -79,7 +79,7 @@ export async function askPermission(tr: Tr): Promise<Permission> {
 let queue: Promise<void> = Promise.resolve();
 let latest = 0;
 
-export function syncReminders(items: Item[], hour: number, tr: Tr): Promise<void> {
+export function syncReminders(items: Item[], hour: number, tr: Tr, hide = false): Promise<void> {
   const ticket = ++latest;
   queue = queue.then(async () => {
     if (ticket !== latest) return;
@@ -93,14 +93,14 @@ export function syncReminders(items: Item[], hour: number, tr: Tr): Promise<void
     for (const a of alerts) {
       if (ticket !== latest) return;
       await Notifications.scheduleNotificationAsync({
-        content: { title: a.title, body: a.body, sound: true, categoryIdentifier: await category(a.item, true, tr, made), data: { id: a.item.id, due: a.due, timed: true } },
+        content: hide ? { title: 'Before', body: tr.t('d_hidden'), sound: true, data: { timed: true } } : { title: a.title, body: a.body, sound: true, categoryIdentifier: await category(a.item, true, tr, made), data: { id: a.item.id, due: a.due, timed: true } },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: a.when, channelId: TIMED },
       });
     }
     for (const d of plan) {
       if (ticket !== latest) return; // A newer list is waiting and will start from a clean slate.
       await Notifications.scheduleNotificationAsync({
-        content: { title: d.title, body: d.body, ...(d.only && { categoryIdentifier: await category(d.only.item, false, tr, made), data: { id: d.only.item.id, due: d.only.due } }) },
+        content: hide ? { title: 'Before', body: tr.t('d_hidden') } : { title: d.title, body: d.body, ...(d.only && { categoryIdentifier: await category(d.only.item, false, tr, made), data: { id: d.only.item.id, due: d.only.due } }) },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: digestTime(d.day, hour), channelId: CHANNEL },
       });
     }

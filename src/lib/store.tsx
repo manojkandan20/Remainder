@@ -79,7 +79,7 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
     current.current = next;
     setState(next);
     if (!locked.current) AsyncStorage.setItem(KEY, JSON.stringify(next)).catch(() => setToast({ text: translator(next.settings).t('x_save') }));
-    syncReminders(next.items, next.settings.digestHour, translator(next.settings));
+    syncReminders(next.items, next.settings.digestHour, translator(next.settings), next.settings.hide);
   }, []);
 
   useEffect(() => {
@@ -96,7 +96,7 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
         else {
           current.current = loaded;
           setState(loaded);
-          syncReminders(loaded.items, loaded.settings.digestHour, translator(loaded.settings));
+          syncReminders(loaded.items, loaded.settings.digestHour, translator(loaded.settings), loaded.settings.hide);
         }
         if (problem) setToast({ text: translator(loaded.settings).t(problem) });
         onReady();
@@ -122,7 +122,7 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
       refresh();
       checkPermission();
       // Tops up the planned reminders, and picks up a permission granted in system settings.
-      if (current.current) syncReminders(current.current.items, current.current.settings.digestHour, translator(current.current.settings));
+      if (current.current) syncReminders(current.current.items, current.current.settings.digestHour, translator(current.current.settings), current.current.settings.hide);
     });
     return () => { clearInterval(timer); sub.remove(); };
   }, [put]);
@@ -155,7 +155,7 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
         const ok = await askExact();
         setExact(ok);
         const s = now();
-        if (ok) syncReminders(s.items, s.settings.digestHour, tr);
+        if (ok) syncReminders(s.items, s.settings.digestHour, tr, s.settings.hide);
       },
       snooze: (id, until) => {
         const s = now();
@@ -188,7 +188,8 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
       },
       restore: (json) => {
         const next = readState(json);
-        change(rollSubscriptions(next, localDay(new Date())), tr.t('restored'));
+        const { lock, hide } = now().settings; // Security choices belong to this phone, not to a pasted backup.
+        change(rollSubscriptions({ ...next, settings: { ...next.settings, lock, hide } }, localDay(new Date())), tr.t('restored'));
       },
       undo: () => { if (toast?.undo) put(toast.undo); setToast(null); },
       dismiss: () => setToast(null),
@@ -197,7 +198,7 @@ export function StoreProvider({ children, onReady }: { children: ReactNode; onRe
         const p = await askPermission(tr);
         setPermission(p);
         const s = now();
-        if (p === 'granted') syncReminders(s.items, s.settings.digestHour, tr);
+        if (p === 'granted') syncReminders(s.items, s.settings.digestHour, tr, s.settings.hide);
         return p;
       },
     };

@@ -99,6 +99,22 @@ export function Chip({ label, on, onPress, pick }: { label: string; on?: boolean
   );
 }
 
+/** A setting that is on or off, with a line saying what it does. */
+export function Switch({ label, note, on, onPress }: { label: string; note: string; on: boolean; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Press accessibilityRole="switch" accessibilityState={{ checked: on }} aria-checked={on} accessibilityLabel={label} accessibilityHint={note} onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 12 }}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Txt f="medium" size={17}>{label}</Txt>
+        <Txt size={15} color={t.soft} style={{ lineHeight: 21 }}>{note}</Txt>
+      </View>
+      <View style={{ width: 52, height: 32, borderRadius: 16, padding: 3, borderWidth: 1.5, borderColor: on ? t.ink : t.edge, backgroundColor: on ? t.ink : 'transparent', alignItems: on ? 'flex-end' : 'flex-start', justifyContent: 'center' }}>
+        <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: on ? t.onInk : t.edge }} />
+      </View>
+    </Press>
+  );
+}
+
 export function Heading({ children }: { children: string }) {
   return <Txt accessibilityRole="header" f="label" size={22} style={{ marginTop: 28, marginBottom: 10 }}>{children}</Txt>;
 }

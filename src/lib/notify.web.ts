@@ -6,7 +6,7 @@ import type { Item } from './model.ts';
 export type Permission = 'granted' | 'ask' | 'blocked';
 export const getPermission = async (): Promise<Permission> => 'granted';
 export const askPermission = async (_tr: Tr): Promise<Permission> => 'granted';
-export const syncReminders = async (_items: Item[], _hour: number, _tr: Tr) => {};
+export const syncReminders = async (_items: Item[], _hour: number, _tr: Tr, _hide?: boolean) => {};
 export const sendTest = async (_tr: Tr) => {};
 export type Tap = { action: 'done' | 'hour' | 'day'; id: string; due: Day };
 export const onTap = (_fn: (tap: Tap) => void) => () => {};

@@ -1,8 +1,8 @@
 import { isLang, type Key, type Lang } from '../i18n/index.ts';
-import { isTime, type Time } from './clock.ts';
+import { isTime, makeTime, type Time } from './clock.ts';
 import { addDays, addMonths, daysInMonth, diffDays, isDay, make, parts, type Day } from './dates.ts';
 
-export type Kind = 'food' | 'bill' | 'subscription' | 'trial' | 'document' | 'medicine' | 'warranty' | 'home' | 'other';
+export type Kind = 'food' | 'bill' | 'subscription' | 'trial' | 'document' | 'medicine' | 'warranty' | 'home' | 'birthday' | 'other';
 export type Repeat = { unit: 'day' | 'week' | 'month' | 'year'; n: number };
 
 export type Item = {
@@ -20,6 +20,8 @@ export type Item = {
   leads?: number[];
   /** Time of day it happens. Gives the item its own alert, besides the daily reminder. */
   time?: Time;
+  /** A habit: alerts every `n` hours from `time` to `until`, starts fresh each day and is never late. */
+  hours?: { n: number; until: Time };
   /** Minutes before `time` to alert. Falls back to `earlyOf`. */
   early?: number;
   /** Stay quiet until this day, then remind again. */
@@ -42,6 +44,10 @@ export type Settings = {
   language?: Lang;
   /** Most the person wants to spend on bills, subscriptions and trials in a calendar month. */
   budget?: number;
+  /** Ask for the phone's lock before showing the list. */
+  lock?: boolean;
+  /** Keep names out of notifications. */
+  hide?: boolean;
 };
 export type State = { version: 1; items: Item[]; log: LogEntry[]; settings: Settings };
 
@@ -81,12 +87,30 @@ export const KINDS: Record<Kind, KindInfo> = {
   medicine: { leads: [14, 1], actions: USED },
   warranty: { leads: [30, 7], actions: [{ id: 'done', label: 'a_ended', outcome: 'done', next: 'remove' }] },
   home: { leads: [1, 0], actions: [{ id: 'done', label: 'a_done', outcome: 'done', next: 'advance' }] },
+  birthday: { leads: [7, 1, 0], actions: [{ id: 'done', label: 'a_done', outcome: 'done', next: 'advance' }] },
   other: { leads: [1, 0], actions: [{ id: 'done', label: 'a_done', outcome: 'done', next: 'advance' }] },
 };
 export const KIND_ORDER = Object.keys(KINDS) as Kind[];
 export const FREE_LIMIT = 12;
 export const emptyState = (currency = 'USD'): State => ({ version: 1, items: [], log: [], settings: { digestHour: 9, currency } });
 export const leadsOf = (i: Pick<Item, 'leads' | 'kind'>) => i.leads ?? KINDS[i.kind].leads;
+
+const REST: Action[] = [{ id: 'rest', label: 'a_rest', outcome: 'done', next: 'advance' }];
+export const actionsOf = (i: Pick<Item, 'kind' | 'hours'>): Action[] => (i.hours ? REST : KINDS[i.kind].actions);
+
+/** Every time of day an item alerts at. */
+export function slotsOf(i: Pick<Item, 'time' | 'hours'>): Time[] {
+  if (!i.time) return [];
+  if (!i.hours) return [i.time];
+  const [h, m] = i.time.split(':').map(Number);
+  const out: Time[] = [];
+  for (let k = h; k < 24; k += i.hours.n) {
+    const t = makeTime(k, m);
+    if (t > i.hours.until) break;
+    out.push(t);
+  }
+  return out;
+}
 
 /** Appointments get half an hour's warning. Everything else, such as a pill, alerts on time. */
 export const EARLY = [0, 15, 30, 60, 120];
@@ -126,18 +150,19 @@ export function complete(s: State, itemId: string, action: Action, today: Day, l
     // Chores restart from the day they were done. Money dates stay on their schedule.
     let due = item.kind === 'home' ? advance(today, item.repeat) : advance(item.due, item.repeat, item.anchor);
     // Missed pills and classes are gone. Only bills stay owed, one period at a time.
-    if (item.kind === 'other') for (let guard = 0; due <= today && guard < 5000; guard++) due = advance(due, item.repeat, item.anchor);
+    if (item.kind === 'other' || item.kind === 'birthday' || item.hours) for (let guard = 0; due <= today && guard < 5000; guard++) due = advance(due, item.repeat, item.anchor);
     return replace({ ...item, due });
   }
   if (action.next === 'redate') return { ...s, log };
   return { ...s, log, items: s.items.filter((i) => i.id !== itemId) };
 }
 
-/** Subscriptions charge whether or not the app was opened, so past renewals move on by themselves. */
+/** Subscriptions charge whether or not the app was opened, so past renewals move on by themselves. Habits start fresh each day. */
 export function rollSubscriptions(s: State, today: Day): State {
   let changed = false;
   const log = [...s.log];
   const items = s.items.map((i) => {
+    if (i.hours && i.due < today) { changed = true; return { ...i, due: today, snooze: undefined, again: undefined }; }
     if (i.kind !== 'subscription' || !i.repeat || i.due >= today) return i;
     let due = i.due;
     for (let guard = 0; due < today && guard < 5000; guard++) {
@@ -251,6 +276,7 @@ export function readState(json: string): State {
       isDay(i.due) && okAmount(i.amount) && okRepeat(i.repeat) && okLeads(i.leads) &&
       (i.anchor === undefined || (Number.isInteger(i.anchor) && i.anchor >= 1 && i.anchor <= 31)) &&
       (i.time === undefined || isTime(i.time)) && (i.early === undefined || (Number.isInteger(i.early) && i.early >= 0 && i.early <= 1440)) &&
+      (i.hours === undefined || (isTime(i.time) && isTime(i.hours?.until) && Number.isInteger(i.hours.n) && i.hours.n >= 1 && i.hours.n <= 12 && i.repeat?.unit === 'day')) &&
       (i.snooze === undefined || isDay(i.snooze)) && (i.again === undefined || Number.isFinite(i.again)) &&
       (i.note === undefined || typeof i.note === 'string') &&
       (i.prices === undefined || (Array.isArray(i.prices) && i.prices.every((p: any) => p && isDay(p.day) && typeof p.was === 'number' && okAmount(p.was))));
@@ -268,6 +294,6 @@ export function readState(json: string): State {
   const budget = v.settings?.budget;
   return {
     version: 1, items: v.items, log: v.log,
-    settings: { digestHour: Number.isInteger(h) && h >= 0 && h <= 23 ? h : 9, currency: typeof c === 'string' && /^[A-Z]{3}$/.test(c) ? c : 'USD', ...(isLang(language) && { language }), ...(typeof budget === 'number' && okAmount(budget) && budget > 0 && { budget }) },
+    settings: { digestHour: Number.isInteger(h) && h >= 0 && h <= 23 ? h : 9, currency: typeof c === 'string' && /^[A-Z]{3}$/.test(c) ? c : 'USD', ...(isLang(language) && { language }), ...(typeof budget === 'number' && okAmount(budget) && budget > 0 && { budget }), ...(v.settings?.lock === true && { lock: true }), ...(v.settings?.hide === true && { hide: true }) },
   };
 }

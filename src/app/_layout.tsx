@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { PlusProvider } from '@/lib/plus';
 import { StoreProvider } from '@/lib/store';
 import { F, useTheme } from '@/ui/kit';
+import { LockGate } from '@/ui/LockGate';
 import { ToastBar } from '@/ui/ToastBar';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -27,6 +28,7 @@ export default function Layout() {
   return (
     <StoreProvider onReady={onReady}>
       <PlusProvider>
+        <LockGate>
         <StatusBar style={t.dark ? 'light' : 'dark'} />
         <Stack
           screenOptions={{
@@ -39,9 +41,11 @@ export default function Layout() {
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Before' }} />
           <Stack.Screen name="item/[id]" options={{ title: '' }} />
+          <Stack.Screen name="ideas" options={{ title: '' }} />
           <Stack.Screen name="plus" options={{ title: 'Before Plus' }} />
         </Stack>
         <ToastBar />
+        </LockGate>
       </PlusProvider>
     </StoreProvider>
   );

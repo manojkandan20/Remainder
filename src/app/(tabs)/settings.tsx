@@ -1,14 +1,16 @@
 import * as Clipboard from 'expo-clipboard';
+import Constants from 'expo-constants';
 import { getCalendars } from 'expo-localization';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Linking, ScrollView, Share, View } from 'react-native';
 import { LANGS } from '@/i18n/index.ts';
+import { canLock, unlock } from '@/lib/lock';
 import { FREE_LIMIT } from '@/lib/model.ts';
 import { sendTest } from '@/lib/notify';
 import { usePlus } from '@/lib/plus';
 import { useStore } from '@/lib/store';
-import { Button, Chip, ErrorText, Heading, s, Txt, useTheme } from '@/ui/kit';
+import { Button, Chip, ErrorText, Heading, s, Switch, Txt, useTheme } from '@/ui/kit';
 
 const HOURS = [7, 8, 9, 12, 18, 20];
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'INR', 'BRL', 'MXN', 'IDR', 'JPY', 'CAD', 'AUD', 'AED', 'NGN'];
@@ -24,6 +26,13 @@ export default function SettingsScreen() {
   const hours = HOURS.includes(digestHour) ? HOURS : [...HOURS, digestHour].sort((a, b) => a - b);
   const currencies = CURRENCIES.includes(currency) ? CURRENCIES : [currency, ...CURRENCIES];
 
+  // Turning the lock on or off always asks for the phone's own lock first.
+  const toggleLock = async () => {
+    try {
+      if (!state.settings.lock && !(await canLock())) { say(tr.t('l_none')); return; }
+      if (await unlock(tr.t('l_prompt'))) setSettings({ lock: state.settings.lock ? undefined : true });
+    } catch { say(tr.t('l_fail')); }
+  };
   const shareList = () => {
     const lines = [...state.items].sort((a, b) => (a.due < b.due ? -1 : 1))
       .map((i) => `${tr.date(i.due, today)}: ${i.name}${i.amount !== undefined ? ` (${tr.money(i.amount)})` : ''}`);
@@ -54,6 +63,10 @@ export default function SettingsScreen() {
         </>
       )}
 
+      <Heading>{tr.t('s_secure')}</Heading>
+      <Switch label={tr.t('l_lock')} note={tr.t('l_lock_n')} on={!!state.settings.lock} onPress={toggleLock} />
+      <Switch label={tr.t('l_hide')} note={tr.t('l_hide_n')} on={!!state.settings.hide} onPress={() => setSettings({ hide: state.settings.hide ? undefined : true })} />
+
       <Heading>{tr.t('s_lang')}</Heading>
       <View accessibilityRole="radiogroup" accessibilityLabel={tr.t('s_lang')} style={s.wrap}>
         <Chip pick="one" label={tr.t('s_lang_phone')} on={!language} onPress={() => setSettings({ language: undefined })} />
@@ -78,6 +91,7 @@ export default function SettingsScreen() {
 
       <Heading>{tr.t('s_privacy')}</Heading>
       <Txt color={t.soft} style={{ lineHeight: 23 }}>{tr.t('s_privacy_n')}</Txt>
+      <Txt size={15} color={t.soft} style={{ marginTop: 28, textAlign: 'center' }}>{`Before ${Constants.expoConfig?.version ?? ''}`}</Txt>
     </ScrollView>
   );
 }

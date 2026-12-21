@@ -3,9 +3,9 @@ import { readTime, type Time } from './clock.ts';
 import { addDays, addMonths, daysInMonth, isValid, make, parts, weekday, type Day } from './dates.ts';
 import type { Lang } from '../i18n/index.ts';
 import { localKind, timeWords, toEnglish } from '../i18n/words.ts';
-import type { Kind, Repeat } from './model.ts';
+import type { Item, Kind, Repeat } from './model.ts';
 
-export type Parsed = { name: string; kind: Kind; due?: Day; amount?: number; repeat?: Repeat; anchor?: number; guessed?: boolean; time?: Time };
+export type Parsed = { name: string; kind: Kind; due?: Day; amount?: number; repeat?: Repeat; anchor?: number; guessed?: boolean; time?: Time; hours?: Item['hours'] };
 
 const MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -33,6 +33,7 @@ const SHELF: [RegExp, number][] = [
 ];
 
 const KIND_WORDS: [Kind, RegExp][] = [
+  ['birthday', /\b(birthday|bday|anniversary)\b/],
   ['trial', /\btrial\b/],
   ['warranty', /\b(warranty|guarantee|amc)\b/],
   // "Water bill" is a bill even though "water" is also a chore word.
@@ -58,6 +59,7 @@ export function parse(input: string, today: Day, { lang = 'en', monthFirst = fal
   let repeat: Repeat | undefined;
   let anchor: number | undefined;
   let time: Time | undefined;
+  let hours: Item['hours'];
 
   const take = (re: RegExp, fn: (m: RegExpMatchArray) => boolean) => {
     const m = text.match(re);
@@ -75,8 +77,28 @@ export function parse(input: string, today: Day, { lang = 'en', monthFirst = fal
   take(rx(`(?:for\\s+)?(?:₹|r\\$|[a-z]{0,2}\\$|€|£|¥|rs\\.?|rp\\.?|inr|usd|eur|gbp|brl|idr|jpy|chf|mxn|aed|kr)\\s?${NUM}(?:/-)?`), setAmount);
   if (amount === undefined) take(rx(`(?:for\\s+)?${NUM}\\s?(?:₹|€|£|¥|\\$|rs|inr|usd|eur|gbp|brl|idr|jpy|chf|mxn|aed|kr|rupees|dollars|euros?|pounds|reais|pesos|rupiah|रुपये|रुपए)`), setAmount);
 
+  // "Drink water every 2 hours", with "9am to 9pm" or daytime hours when none are given.
+  take(rx('(?:hourly|every\\s+(?:(\\d{1,2})\\s+)?(?:hours?|hrs?))'), (m) => {
+    const n = Number(m[1] ?? 1);
+    if (n < 1 || n > 12) return false;
+    hours = { n, until: '21:00' };
+    time = '09:00';
+    repeat = { unit: 'day', n: 1 };
+    return true;
+  });
+  if (hours) {
+    const T = '(\\d{1,2}(?::\\d{2})?\\s?[ap]m|\\d{1,2}:\\d{2})';
+    take(rx(`(?:from\\s+)?${T}\\s*(?:to|till|until|-)\\s*${T}`), (m) => {
+      const [a, b] = [readTime(m[1]), readTime(m[2])];
+      if (!a || !b || a >= b) return false;
+      time = a;
+      hours = { n: hours!.n, until: b };
+      return true;
+    });
+  }
+
   // A time of day: "4:30pm", "at 16:30", "9 am".
-  take(rx('(?:(?:at|by|@)\\s*)?(\\d{1,2}(?::\\d{2})?\\s?[ap]\\.?m\\.?|\\d{1,2}:\\d{2})'), (m) => { time = readTime(m[1]) ?? undefined; return !!time; });
+  if (!time) take(rx('(?:(?:at|by|@)\\s*)?(\\d{1,2}(?::\\d{2})?\\s?[ap]\\.?m\\.?|\\d{1,2}:\\d{2})'), (m) => { time = readTime(m[1]) ?? undefined; return !!time; });
 
   // 2. Repeats.
   const setRepeat = (unit: Repeat['unit'], n = 1) => {
@@ -84,7 +106,7 @@ export function parse(input: string, today: Day, { lang = 'en', monthFirst = fal
     repeat = { unit, n };
     return true;
   };
-  take(rx('every\\s+(\\d{1,3})\\s+(day|week|month|year)s?'), (m) => setRepeat(m[2].toLowerCase() as Repeat['unit'], Number(m[1])));
+  if (!repeat) take(rx('every\\s+(\\d{1,3})\\s+(day|week|month|year)s?'), (m) => setRepeat(m[2].toLowerCase() as Repeat['unit'], Number(m[1])));
   if (!repeat) take(rx('(?:quarterly|every quarter)'), () => setRepeat('month', 3));
   if (!repeat) take(rx('(?:daily|every ?day)'), () => setRepeat('day'));
   if (!repeat) take(rx('(?:weekly|every week|a week|per week)'), () => setRepeat('week'));
@@ -167,7 +189,8 @@ export function parse(input: string, today: Day, { lang = 'en', monthFirst = fal
   const found = localKind(text, lang) ?? kindOf(text);
   const { shelf } = found;
   // "Vitamin D daily 9pm" is something to take, not a pack that expires.
-  const kind = found.kind === 'medicine' && repeat && time ? 'other' : found.kind;
+  const kind = hours || (found.kind === 'medicine' && repeat && time) ? 'other' : found.kind;
+  if (!repeat && kind === 'birthday') repeat = { unit: 'year', n: 1 };
   if (amount === undefined && (kind === 'bill' || kind === 'subscription' || kind === 'trial')) {
     // The 365 in "Office 365" is part of the name.
     take(new RegExp(`(?<=\\s)(?<!\\b(?:office|microsoft)\\s)(?:for\\s+)?${NUM}(?=[\\s,.])`, 'i'), setAmount);
@@ -180,10 +203,10 @@ export function parse(input: string, today: Day, { lang = 'en', monthFirst = fal
 
   let guessed = false;
   // A time without a date means the next time the clock shows it.
-  if (!due && time && (!repeat || (repeat as Repeat).unit === 'day')) due = clock && time <= clock ? addDays(today, 1) : today;
+  if (!due && time && (!repeat || (repeat as Repeat).unit === 'day')) due = clock && ((hours as Item['hours'])?.until ?? time) <= clock ? addDays(today, 1) : today;
   if (!due && shelf !== undefined) { due = addDays(today, shelf); guessed = true; }
   // "Change filter every 3 months" with no date starts counting from today.
-  if (!due && repeat && kind !== 'subscription' && kind !== 'bill') {
+  if (!due && repeat && kind !== 'subscription' && kind !== 'bill' && kind !== 'birthday') {
     const r: Repeat = repeat;
     due = r.unit === 'day' ? addDays(today, r.n) : r.unit === 'week' ? addDays(today, r.n * 7) : addMonths(today, r.n * (r.unit === 'year' ? 12 : 1));
   }
@@ -203,5 +226,6 @@ export function parse(input: string, today: Day, { lang = 'en', monthFirst = fal
     ...(anchor && { anchor }),
     ...(guessed && { guessed }),
     ...(time && { time }),
+    ...(hours && { hours }),
   };
 }
